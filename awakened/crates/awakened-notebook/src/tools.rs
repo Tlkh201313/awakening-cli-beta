@@ -321,7 +321,6 @@ impl Tool for ExecuteNotebookCellTool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     fn create_test_notebook() -> (tempfile::NamedTempFile, PathBuf) {
         let file = tempfile::NamedTempFile::with_suffix(".ipynb").unwrap();
@@ -340,7 +339,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_read_notebook_tool() {
-        let (_, path) = create_test_notebook();
+        let (_file, path) = create_test_notebook();
         let tool = ReadNotebookTool;
         let mut params = HashMap::new();
         params.insert(
@@ -361,7 +360,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_edit_replace() {
-        let (_, path) = create_test_notebook();
+        let (_file, path) = create_test_notebook();
         let tool = EditNotebookCellTool;
         let mut params = HashMap::new();
         params.insert(
@@ -377,7 +376,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_edit_insert() {
-        let (_, path) = create_test_notebook();
+        let (_file, path) = create_test_notebook();
         let tool = EditNotebookCellTool;
         let mut params = HashMap::new();
         params.insert(
@@ -395,7 +394,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_edit_delete() {
-        let (_, path) = create_test_notebook();
+        let (_file, path) = create_test_notebook();
         let tool = EditNotebookCellTool;
         let mut params = HashMap::new();
         params.insert(
@@ -412,7 +411,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_list_cells() {
-        let (_, path) = create_test_notebook();
+        let (_file, path) = create_test_notebook();
         let tool = ListNotebookCellsTool;
         let mut params = HashMap::new();
         params.insert(
@@ -425,7 +424,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_execute_cell() {
-        let (_, path) = create_test_notebook();
+        let (_file, path) = create_test_notebook();
         let tool = ExecuteNotebookCellTool;
         let mut params = HashMap::new();
         params.insert(

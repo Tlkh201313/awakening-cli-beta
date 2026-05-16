@@ -8,7 +8,7 @@ impl ReviewReporter {
     pub fn format_review(review: &CodeReview) -> String {
         let mut output = String::new();
 
-        output.push_str(&format!("# Code Review Report\n\n"));
+        output.push_str("# Code Review Report\n\n");
         output.push_str(&format!("**ID:** `{}`\n", review.id));
         output.push_str(&format!("**Target:** {}\n", review.target));
         output.push_str(&format!("**Type:** {:?}\n", review.review_type));

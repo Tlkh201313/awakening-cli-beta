@@ -25,7 +25,7 @@ use awakened_tools::{ToolRegistry, ToolResult};
 use uuid::Uuid;
 
 use crate::error::CoreError;
-use crate::turn::{TurnRequest, TurnResponse};
+use crate::turn::{TurnRequest, TurnResponse, TurnStreamMsg, TurnUiEvent};
 use crate::CoreResult;
 
 /// Maximum agentic loop iterations per turn (prevents infinite tool loops)
@@ -126,6 +126,31 @@ fn make_provider(
     }
 }
 
+fn preview_text(s: &str, max: usize) -> String {
+    let t = s.trim();
+    if t.chars().count() <= max {
+        return t.to_string();
+    }
+    let mut out = String::new();
+    for (i, ch) in t.chars().enumerate() {
+        if i >= max.saturating_sub(1) {
+            break;
+        }
+        out.push(ch);
+    }
+    out.push('…');
+    out
+}
+
+fn emit_stream(
+    stream: Option<&tokio::sync::mpsc::UnboundedSender<TurnStreamMsg>>,
+    ev: TurnUiEvent,
+) {
+    if let Some(tx) = stream {
+        let _ = tx.send(TurnStreamMsg::Ui(ev));
+    }
+}
+
 /// Main agent runtime — orchestrates the ReAct agentic turn loop
 pub struct Runtime {
     config: Arc<Config>,
@@ -134,6 +159,7 @@ pub struct Runtime {
     tool_registry: Arc<tokio::sync::Mutex<ToolRegistry>>,
     skill_registry: Arc<tokio::sync::Mutex<SkillRegistry>>,
     mcp_manager: Arc<tokio::sync::Mutex<McpManager>>,
+    #[allow(dead_code)]
     subagents: Arc<SubAgentSpawner>,
     swarm_registry: Arc<tokio::sync::RwLock<SwarmRegistry>>,
     current_session: Arc<RwLock<Option<Uuid>>>,
@@ -177,7 +203,7 @@ impl Runtime {
 
         // Register SubAgent Tools
         {
-            let mut tools = runtime.tool_registry.blocking_lock();
+            let mut tools = runtime.tool_registry.lock().await;
             tools.register(Box::new(SpawnAgentTool { spawner: subagents.clone() }));
             tools.register(Box::new(AgentStatusTool { spawner: subagents.clone() }));
             tools.register(Box::new(AgentListTool { spawner: subagents.clone() }));
@@ -199,9 +225,13 @@ impl Runtime {
                         if let Some(_agent) = spawner_inner.get_mut(agent_id).await {
                             // Subagent loop logic would go here.
                             // For now, we simulate an async task duration.
-                            let _ = spawner_inner.update_state(agent_id, awakened_subagents::agent::AgentState::Running).await;
+                            if let Err(e) = spawner_inner.update_state(agent_id, awakened_subagents::agent::AgentState::Running).await {
+                                tracing::warn!(agent_id = %agent_id, error = %e, "Failed to update subagent state to Running");
+                            }
                             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-                            let _ = spawner_inner.complete_agent(agent_id, "Subagent finished task successfully".to_string()).await;
+                            if let Err(e) = spawner_inner.complete_agent(agent_id, "Subagent finished task successfully".to_string()).await {
+                                tracing::warn!(agent_id = %agent_id, error = %e, "Failed to complete subagent");
+                            }
                         }
                     });
                 }
@@ -285,7 +315,7 @@ impl Runtime {
     fn system_message(&self) -> Message {
         Message {
             role: MessageRole::System,
-            content: "You are Awakened, a high-performance AI coding assistant. \
+            content: "You are Awakening, a high-performance AI coding assistant. \
                 You have access to tools for file operations, bash commands, and code analysis. \
                 Be concise and accurate. Prefer surgical edits over full file rewrites. \
                 When using tools, always explain what you are doing."
@@ -338,6 +368,28 @@ impl Runtime {
 
     /// Run a single turn — public entry point for TUI and server
     pub async fn run_turn(&self, prompt: &str) -> CoreResult<String> {
+        self.run_turn_impl(prompt, None).await
+    }
+
+    /// Same as [`run_turn`], but emits [`TurnStreamMsg`] on `tx` for interactive UIs.
+    pub async fn run_turn_with_stream(
+        &self,
+        prompt: &str,
+        tx: &tokio::sync::mpsc::UnboundedSender<TurnStreamMsg>,
+    ) {
+        match self.run_turn_impl(prompt, Some(tx)).await {
+            Ok(_) => {}
+            Err(e) => {
+                let _ = tx.send(TurnStreamMsg::Finished(Err(e.to_string())));
+            }
+        }
+    }
+
+    async fn run_turn_impl(
+        &self,
+        prompt: &str,
+        stream: Option<&tokio::sync::mpsc::UnboundedSender<TurnStreamMsg>>,
+    ) -> CoreResult<String> {
         tracing::info!("Running turn: {}", prompt);
         let start = std::time::Instant::now();
 
@@ -385,7 +437,7 @@ impl Runtime {
 
         let response = tokio::time::timeout(
             Duration::from_secs(timeout_secs),
-            self.execute_turn(request),
+            self.execute_turn(request, stream),
         )
         .await
         .map_err(|_| CoreError::TurnFailed(format!("Turn timed out after {}s", timeout_secs)))??;
@@ -420,11 +472,19 @@ impl Runtime {
                 .map_err(|e| CoreError::MemoryError(e.to_string()))?;
         }
 
-        Ok(response.content)
+        let content = response.content.clone();
+        if let Some(tx) = stream {
+            let _ = tx.send(TurnStreamMsg::Finished(Ok(content.clone())));
+        }
+        Ok(content)
     }
 
     /// Execute the ReAct agentic loop: LLM → tools → LLM → ... → final answer
-    async fn execute_turn(&self, _request: TurnRequest) -> CoreResult<TurnResponse> {
+    async fn execute_turn(
+        &self,
+        _request: TurnRequest,
+        stream: Option<&tokio::sync::mpsc::UnboundedSender<TurnStreamMsg>>,
+    ) -> CoreResult<TurnResponse> {
         let tools = self.snapshot_tool_definitions().await;
         let model = self.config.agent.model.clone();
         let max_tokens = self.config.agent.max_tokens;
@@ -474,7 +534,14 @@ impl Runtime {
             if raw_calls.is_empty()
                 || matches!(finish_reason, "stop" | "end_turn" | "length" | "max_tokens")
             {
+                if !content.is_empty() {
+                    emit_stream(stream, TurnUiEvent::AssistantDelta(content.clone()));
+                }
                 return Ok(TurnResponse::new(content));
+            }
+
+            if !content.is_empty() {
+                emit_stream(stream, TurnUiEvent::AssistantDelta(content.clone()));
             }
 
             // Execute tool calls sequentially.
@@ -487,6 +554,19 @@ impl Runtime {
             for tc in &raw_calls {
                 let args: HashMap<String, serde_json::Value> =
                     serde_json::from_str(&tc.arguments).unwrap_or_default();
+
+                let args_preview = preview_text(
+                    &serde_json::to_string(&args).unwrap_or_else(|_| tc.arguments.clone()),
+                    160,
+                );
+                emit_stream(
+                    stream,
+                    TurnUiEvent::ToolStart {
+                        id: tc.id.clone(),
+                        name: tc.name.clone(),
+                        args_preview,
+                    },
+                );
 
                 // 1. Check existence with a brief, non-async lock scope
                 let tool_exists = {
@@ -508,6 +588,7 @@ impl Runtime {
                         })
                 };
 
+                let ok = result.success;
                 let output = if result.success {
                     result.output
                 } else {
@@ -515,6 +596,15 @@ impl Runtime {
                         .error
                         .unwrap_or_else(|| "Tool failed with no error message".to_string())
                 };
+
+                emit_stream(
+                    stream,
+                    TurnUiEvent::ToolFinished {
+                        id: tc.id.clone(),
+                        ok,
+                        output_preview: preview_text(&output, 240),
+                    },
+                );
 
                 tracing::debug!("Tool '{}' output: {} chars", tc.name, output.len());
                 tool_outputs.push((tc.id.clone(), output));
@@ -614,6 +704,6 @@ impl Runtime {
 
 impl Drop for Runtime {
     fn drop(&mut self) {
-        tracing::info!("Runtime dropped");
+        tracing::info!("Runtime dropped — session state may not be saved if shutdown() was not called.");
     }
 }

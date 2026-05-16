@@ -1,6 +1,8 @@
+pub mod awakening;
 pub mod config;
 pub mod loader;
 
+pub use awakening::{AgentModelEntry, AwakeningProfile};
 pub use config::{AgentConfig, AppConfig, ServerConfig, TuiConfig};
 pub use loader::ConfigLoader;
 

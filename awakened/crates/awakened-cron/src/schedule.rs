@@ -58,7 +58,7 @@ impl Schedule {
         parsed
             .after(&utc_time)
             .next()
-            .map(|dt| DateTime::<Local>::from(dt))
+            .map(DateTime::<Local>::from)
     }
 
     pub fn is_valid(&self) -> bool {

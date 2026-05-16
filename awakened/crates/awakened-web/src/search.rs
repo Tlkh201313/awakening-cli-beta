@@ -26,13 +26,13 @@ pub struct WebSearchTool {
 }
 
 impl WebSearchTool {
-    pub fn new() -> Self {
+    pub fn new() -> std::result::Result<Self, WebError> {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(SEARCH_TIMEOUT_SECS))
             .user_agent("Mozilla/5.0 (compatible; AWAKENED/0.1)")
             .build()
-            .expect("failed to build HTTP client");
-        Self { client }
+            .map_err(WebError::HttpError)?;
+        Ok(Self { client })
     }
 
     /// Check if a domain passes the domain filter
@@ -87,7 +87,7 @@ impl WebSearchTool {
 
 impl Default for WebSearchTool {
     fn default() -> Self {
-        Self::new()
+        Self::new().expect("WebSearchTool: failed to build HTTP client (check TLS availability)")
     }
 }
 
@@ -499,7 +499,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_execute_missing_query() {
-        let tool = WebSearchTool::new();
+        let tool = WebSearchTool::new().unwrap();
         let result = tool.execute(HashMap::new()).await.unwrap();
         assert!(!result.success);
         assert!(result.error.unwrap().contains("query"));
@@ -507,7 +507,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_execute_empty_query() {
-        let tool = WebSearchTool::new();
+        let tool = WebSearchTool::new().unwrap();
         let result = tool
             .execute(HashMap::from([(
                 "query".to_string(),

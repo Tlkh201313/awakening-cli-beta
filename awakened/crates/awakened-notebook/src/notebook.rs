@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn test_read_write_roundtrip() {
-        let mut notebook = Notebook {
+        let notebook = Notebook {
             cells: vec![
                 Cell::new_code("print('hello')".to_string()),
                 Cell::new_markdown("# Title".to_string()),
@@ -128,7 +128,7 @@ mod tests {
             nbformat_version: "4.5".to_string(),
         };
 
-        let mut file = NamedTempFile::with_suffix(".ipynb").unwrap();
+        let file = NamedTempFile::with_suffix(".ipynb").unwrap();
         let path = file.path().to_str().unwrap();
 
         notebook.write(path).unwrap();

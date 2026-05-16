@@ -6,6 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+description = "Code, security, and style review tools for the agent"
 
 [dependencies]
 awakened-tools = { path = "../awakened-tools" }

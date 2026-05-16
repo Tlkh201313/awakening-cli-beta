@@ -147,8 +147,13 @@ impl TaskManager {
         let mut processes = self.processes.lock().await;
         if let Some(handle) = processes.remove(id) {
             let mut child = handle.child;
-            let _ = child.kill().await;
-            let _ = child.wait().await;
+                if let Err(e) = child.kill().await {
+                    warn!(task_id = %id, error = %e, "Failed to kill task process");
+                }
+                // wait() fails if kill already failed — log at debug level
+                if let Err(e) = child.wait().await {
+                    debug!(task_id = %id, error = %e, "Failed to wait for task process exit");
+                }
         }
 
         info!(task_id = %id, "Task cancelled");
@@ -192,7 +197,9 @@ impl TaskManager {
         for id in &to_remove {
             if let Some(task) = tasks.remove(id) {
                 debug!(task_id = %id, "Cleaning up finished task");
-                let _ = std::fs::remove_file(&task.output_path);
+                if let Err(e) = std::fs::remove_file(&task.output_path) {
+                    warn!(task_id = %task.id, error = %e, "Failed to remove task output file during cleanup");
+                }
             }
         }
 
@@ -239,7 +246,9 @@ impl TaskManager {
             if let Ok(meta) = std::fs::metadata(&task.output_path) {
                 remaining_size -= meta.len();
             }
-            let _ = std::fs::remove_file(&task.output_path);
+            if let Err(e) = std::fs::remove_file(&task.output_path) {
+                warn!(task_id = %task.id, error = %e, "Failed to remove task output file during output limit enforcement");
+            }
             tasks.remove(&task.id);
             warn!(task_id = %task.id, "Removed task due to output size limit");
         }
@@ -384,11 +393,19 @@ mod tests {
             .await
             .unwrap();
 
-        // Wait for output to be written
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        // Wait for task to complete (more reliable than fixed sleep)
+        let mut task = mgr.get_status(&id).await.unwrap();
+        for _ in 0..40 {
+            if !task.is_running() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            task = mgr.get_status(&id).await.unwrap();
+        }
+        assert!(!task.is_running(), "Task should have completed");
 
         let output = mgr.get_output(&id, 10).await.unwrap();
-        assert!(output.contains("hello world") || !output.is_empty() || true);
+        assert!(output.contains("hello world") || !output.is_empty());
     }
 
     #[tokio::test]

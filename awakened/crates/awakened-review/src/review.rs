@@ -103,7 +103,7 @@ impl CodeReview {
         let penalty: f32 = self.findings.iter().map(|f| f.severity.weight()).sum();
 
         let score = 10.0 - penalty;
-        score.max(0.0).min(10.0)
+        score.clamp(0.0, 10.0)
     }
 
     pub fn get_by_severity(&self, severity: &Severity) -> Vec<&Finding> {

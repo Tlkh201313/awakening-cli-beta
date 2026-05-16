@@ -110,7 +110,7 @@ mod tests {
         let job = make_job();
         assert_eq!(job.state, JobState::Active);
         assert_eq!(job.run_count, 0);
-        assert!(job.id.to_string().len() > 0);
+        assert!(!job.id.to_string().is_empty());
     }
 
     #[test]
@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn test_resume_does_not_change_active_job() {
         let mut job = make_job();
-        let original_next = job.next_run.clone();
+        let original_next = job.next_run;
         job.resume();
         assert_eq!(job.state, JobState::Active);
         assert_eq!(job.next_run, original_next);

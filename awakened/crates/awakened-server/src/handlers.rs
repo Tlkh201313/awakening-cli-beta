@@ -117,15 +117,20 @@ pub async fn run_turn(
         session.add_message("user".to_string(), req.prompt.clone());
     }
 
-    // Execute turn (runtime uses its own internal locks)
-    let response = {
+    // Clone the runtime Arc out of the state so we can release the lock
+    // before the potentially long-running LLM call.  Without this, the
+    // read lock on ServerInner is held for the entire duration of the turn,
+    // blocking every write operation (e.g. create_session) on the server.
+    let runtime = {
         let inner = state.read().await;
-        inner
-            .runtime
-            .run_turn(&req.prompt)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        inner.runtime.clone()
     };
+
+    // Execute turn without holding any ServerInner lock
+    let response = runtime
+        .run_turn(&req.prompt)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Store assistant response with write lock
     {

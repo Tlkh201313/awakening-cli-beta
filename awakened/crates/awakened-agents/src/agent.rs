@@ -108,3 +108,67 @@ impl AgentMessage {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_agent_state_equality() {
+        assert_eq!(AgentState::Idle, AgentState::Idle);
+        assert_eq!(AgentState::Running, AgentState::Running);
+        assert_ne!(AgentState::Idle, AgentState::Running);
+        assert_ne!(AgentState::Terminated, AgentState::Error("x".to_string()));
+    }
+
+    #[test]
+    fn test_agent_info_serialization() {
+        let info = AgentInfo {
+            id: Uuid::new_v4(),
+            name: "test-agent".to_string(),
+            agent_type: "worker".to_string(),
+            state: AgentState::Running,
+            created_at: chrono::Utc::now(),
+        };
+        let json = serde_json::to_string(&info).unwrap();
+        assert!(json.contains("test-agent"));
+        assert!(json.contains("worker"));
+        let de: AgentInfo = serde_json::from_str(&json).unwrap();
+        assert_eq!(de.name, "test-agent");
+        assert_eq!(de.state, AgentState::Running);
+    }
+
+    #[test]
+    fn test_agent_error_display() {
+        let e = AgentError::NotFound("x".to_string());
+        assert_eq!(e.to_string(), "Agent not found: x");
+        let e = AgentError::AlreadyRunning("y".to_string());
+        assert_eq!(e.to_string(), "Agent already running: y");
+        let e = AgentError::SpawnFailed("z".to_string());
+        assert_eq!(e.to_string(), "Spawn failed: z");
+        let e = AgentError::CommunicationFailed("w".to_string());
+        assert_eq!(e.to_string(), "Communication failed: w");
+        let e = AgentError::TerminationFailed("v".to_string());
+        assert_eq!(e.to_string(), "Termination failed: v");
+    }
+
+    #[test]
+    fn test_agent_message_new() {
+        let msg = AgentMessage::new("alice".to_string(), "bob".to_string(), "hello".to_string());
+        assert_eq!(msg.from, "alice");
+        assert_eq!(msg.to, "bob");
+        assert_eq!(msg.content, "hello");
+        assert!(!msg.id.to_string().is_empty());
+    }
+
+    #[test]
+    fn test_agent_message_serialization() {
+        let msg = AgentMessage::new("a".to_string(), "b".to_string(), "c".to_string());
+        let json = serde_json::to_string(&msg).unwrap();
+        assert!(json.contains("a"));
+        assert!(json.contains("b"));
+        assert!(json.contains("c"));
+        let de: AgentMessage = serde_json::from_str(&json).unwrap();
+        assert_eq!(de.content, "c");
+    }
+}

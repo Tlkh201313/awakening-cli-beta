@@ -1,7 +1,8 @@
 use anyhow::Result;
 use crossterm::{
     event::{
-        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind,
+        KeyModifiers,
     },
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
@@ -9,30 +10,22 @@ use crossterm::{
 use ratatui::{
     backend::CrosstermBackend,
     layout::{Constraint, Direction, Layout},
-    style::{Color, Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, Paragraph, Wrap},
     Terminal,
 };
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 use sysinfo::System;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Mutex};
 
-use awakened_core::Runtime;
+use awakened_config::{AwakeningProfile, Config};
+use awakened_core::{Runtime, TurnStreamMsg, TurnUiEvent};
 
-use crate::app::App;
-use crate::widgets::theme;
+use crate::app::{App, AppTab};
+use crate::commands::{self};
+use crate::palette;
+use crate::widgets;
 
-/// Dedicated input task that polls crossterm events on a single blocking thread.
-/// Spawns ONCE at TUI startup, not per-frame, avoiding the overhead of creating
-/// new blocking tasks every 50ms. Events are sent through an unbounded channel.
-///
-/// Paste handling: crossterm sends individual Key::Char events for each pasted
-/// character, which the event loop handles naturally. IME composition events
-/// are also delivered as Key::Char sequences. No special handling is needed
-/// for basic paste/IME support in modern crossterm.
 fn spawn_input_task() -> mpsc::UnboundedReceiver<Event> {
     let (tx, rx) = mpsc::unbounded_channel();
     std::thread::spawn(move || loop {
@@ -50,38 +43,57 @@ fn spawn_input_task() -> mpsc::UnboundedReceiver<Event> {
     rx
 }
 
-/// Terminal UI application
+/// Terminal UI — builds [`Runtime`] lazily on first agent turn for faster cold start.
 pub struct Tui {
-    runtime: Arc<Runtime>,
-    pending_rx: Option<mpsc::Receiver<Result<String>>>,
+    config: Arc<Config>,
+    profile: AwakeningProfile,
+    runtime: Arc<Mutex<Option<Arc<Runtime>>>>,
+    pending_rx: Option<mpsc::UnboundedReceiver<TurnStreamMsg>>,
     input_rx: Option<mpsc::UnboundedReceiver<Event>>,
     sys: System,
 }
 
 impl Tui {
-    pub fn new(runtime: Runtime) -> Result<Self> {
+    pub async fn new(config: Config) -> Result<Self> {
+        let profile = AwakeningProfile::load_default()
+            .map_err(|e| anyhow::anyhow!("awakening profile: {}", e))?;
         let mut sys = System::new_all();
         sys.refresh_all();
         Ok(Self {
-            runtime: Arc::new(runtime),
+            config: Arc::new(config),
+            profile,
+            runtime: Arc::new(Mutex::new(None)),
             pending_rx: None,
             input_rx: None,
             sys,
         })
     }
 
-    /// Delegate graceful shutdown to the runtime (saves session state)
-    pub async fn shutdown(&self) -> anyhow::Result<()> {
-        self.runtime
-            .shutdown()
-            .await
-            .map_err(|e| anyhow::anyhow!("{}", e))
+    async fn ensure_runtime(&self) -> Result<Arc<Runtime>> {
+        let mut slot = self.runtime.lock().await;
+        if let Some(rt) = slot.as_ref() {
+            return Ok(rt.clone());
+        }
+        let rt = Arc::new(
+            Runtime::new((*self.config).clone())
+                .await
+                .map_err(|e| anyhow::anyhow!("{}", e))?,
+        );
+        *slot = Some(rt.clone());
+        Ok(rt)
     }
 
-    /// Run the TUI event loop
+    pub async fn shutdown(&self) -> anyhow::Result<()> {
+        let slot = self.runtime.lock().await;
+        if let Some(rt) = slot.as_ref() {
+            rt.shutdown()
+                .await
+                .map_err(|e| anyhow::anyhow!("{}", e))?;
+        }
+        Ok(())
+    }
+
     pub async fn run(&mut self) -> Result<()> {
-        // Install panic hook before entering raw mode so any panic
-        // during setup or the event loop restores the terminal.
         let original_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |panic_info| {
             let _ = disable_raw_mode();
@@ -90,7 +102,6 @@ impl Tui {
             original_hook(panic_info);
         }));
 
-        // Setup terminal
         enable_raw_mode()?;
         let mut stdout = io::stdout();
         execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
@@ -99,10 +110,8 @@ impl Tui {
 
         let mut app = App::new();
 
-        // Run event loop
         let result = self.event_loop(&mut terminal, &mut app).await;
 
-        // Restore terminal -- use .ok() so all cleanup runs even on error
         disable_raw_mode().ok();
         let _ = execute!(
             terminal.backend_mut(),
@@ -119,188 +128,349 @@ impl Tui {
         terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
         app: &mut App,
     ) -> Result<()> {
-        // Spawn the dedicated input task once at the start of the event loop
         self.input_rx = Some(spawn_input_task());
         let mut needs_draw = true;
-
-        let mut last_sys_refresh = std::time::Instant::now();
+        let mut tick = tokio::time::interval(Duration::from_millis(16));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut sys_accum = Duration::ZERO;
 
         loop {
-            // Refresh system stats every 1 second
-            if last_sys_refresh.elapsed() > Duration::from_secs(1) {
-                self.sys.refresh_cpu_usage();
-                self.sys.refresh_memory();
-                last_sys_refresh = std::time::Instant::now();
+            tick.tick().await;
+
+            // Drain crossterm input (non-blocking)
+            let mut input_batch = Vec::new();
+            if let Some(input_rx) = &mut self.input_rx {
+                while let Ok(event) = input_rx.try_recv() {
+                    input_batch.push(event);
+                }
+            }
+            for event in input_batch {
+                if self.handle_event(terminal, app, event).await? {
+                    return Ok(());
+                }
                 needs_draw = true;
             }
 
-            // --- Draw ---
-            if needs_draw {
-                terminal.draw(|f| {
-                let chunks = Layout::default()
-                    .direction(Direction::Vertical)
-                    .margin(1)
-                    .constraints(
-                        [
-                            Constraint::Min(3),
-                            Constraint::Length(3),
-                            Constraint::Length(1),
-                        ]
-                        .as_ref(),
-                    )
-                    .split(f.size());
-
-                // Message history
-                let history_items: Vec<ListItem> = app
-                    .messages
-                    .iter()
-                    .map(|msg| {
-                        let style = if msg.is_user {
-                            Style::default().fg(theme::ACCENT_PRIMARY)
-                        } else {
-                            Style::default().fg(theme::FG_PRIMARY)
-                        };
-                        ListItem::new(Line::from(Span::styled(
-                            format!("{}: {}", msg.role, msg.content),
-                            style,
-                        )))
-                    })
-                    .collect();
-
-                let history = List::new(history_items)
-                    .block(Block::default().title("History").borders(Borders::ALL))
-                    .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
-
-                f.render_widget(history, chunks[0]);
-
-                // Input field
-                let input_text = if app.turn_in_progress {
-                    format!("{} [Processing...]", app.input)
-                } else {
-                    app.input.clone()
-                };
-                let input = Paragraph::new(input_text)
-                    .block(Block::default().title("Input").borders(Borders::ALL))
-                    .wrap(Wrap { trim: false });
-                f.render_widget(input, chunks[1]);
-
-                // Status bar
-                let status_text = if app.turn_in_progress {
-                    " ⚡ AGENT RUNNING..."
-                } else {
-                    " ⏺ READY"
-                };
-                
-                let cpu_usage = self.sys.global_cpu_info().cpu_usage();
-                let mem_used_mb = self.sys.used_memory() / 1_048_576;
-                let mem_total_mb = self.sys.total_memory() / 1_048_576;
-                let hw_text = format!(" CPU: {:.1}% | RAM: {}/{} MB ", cpu_usage, mem_used_mb, mem_total_mb);
-
-                let status_line = Line::from(vec![
-                    Span::styled(status_text, Style::default().fg(theme::ACCENT_PRIMARY)),
-                    Span::raw(" ".repeat(chunks[2].width.saturating_sub(status_text.len() as u16 + hw_text.len() as u16) as usize)),
-                    Span::styled(hw_text, Style::default().fg(theme::FG_SECONDARY)),
-                ]);
-
-                let status = Paragraph::new(status_line)
-                    .style(Style::default().bg(theme::BG_SECONDARY));
-                f.render_widget(status, chunks[2]);
-            })?;
-                needs_draw = false;
-            }
-
-            // --- Check for turn completion (non-blocking) ---
-            // Take the receiver out so we avoid borrow conflicts with self.
-            if let Some(mut rx) = self.pending_rx.take() {
-                match rx.try_recv() {
-                    Ok(result) => {
-                        // Turn completed -- consume the receiver, don't put it back
-                        match result {
-                            Ok(response) => {
-                                app.add_message("assistant".to_string(), response, false);
-                                needs_draw = true;
-                            }
-                            Err(e) => {
-                                app.add_message("error".to_string(), e.to_string(), false);
-                                needs_draw = true;
+            // Drain turn stream
+            if let Some(rx) = &mut self.pending_rx {
+                loop {
+                    match rx.try_recv() {
+                        Ok(msg) => {
+                            let done = matches!(&msg, TurnStreamMsg::Finished(_));
+                            Self::apply_stream_msg(app, msg);
+                            needs_draw = true;
+                            if done {
+                                self.pending_rx = None;
+                                break;
                             }
                         }
-                        app.turn_in_progress = false;
-                    }
-                    Err(mpsc::error::TryRecvError::Disconnected) => {
-                        // Sender dropped (task panicked) -- consume the receiver
-                        app.add_message(
-                            "error".to_string(),
-                            "Turn task failed unexpectedly".to_string(),
-                            false,
-                        );
-                        app.turn_in_progress = false;
-                        needs_draw = true;
-                    }
-                    Err(mpsc::error::TryRecvError::Empty) => {
-                        // Still running -- put the receiver back
-                        self.pending_rx = Some(rx);
+                        Err(mpsc::error::TryRecvError::Empty) => break,
+                        Err(mpsc::error::TryRecvError::Disconnected) => {
+                            self.pending_rx = None;
+                            break;
+                        }
                     }
                 }
             }
 
-            // --- Poll for terminal events (from dedicated input task) ---
-            if let Some(input_rx) = &mut self.input_rx {
-                if let Ok(event) = input_rx.try_recv() {
-                    match event {
-                        Event::Key(key) if key.kind == KeyEventKind::Press => {
-                            match key.code {
-                                // Ctrl+C quits
-                                KeyCode::Char('c')
-                                    if key.modifiers.contains(KeyModifiers::CONTROL) =>
-                                {
-                                    return Ok(());
-                                }
-                                KeyCode::Esc | KeyCode::Char('q') => {
-                                    return Ok(());
-                                }
-                                KeyCode::Enter if !app.input.is_empty() && !app.turn_in_progress => {
-                                    let prompt = app.input.clone();
-                                    app.add_message("user".to_string(), prompt.clone(), true);
-                                    app.input.clear();
-                                    app.turn_in_progress = true;
-                                    needs_draw = true;
+            sys_accum += Duration::from_millis(16);
+            if sys_accum >= Duration::from_secs(1) {
+                self.sys.refresh_cpu_usage();
+                self.sys.refresh_memory();
+                sys_accum = Duration::ZERO;
+                needs_draw = true;
+            }
 
-                                    // Spawn the turn as a background tokio task.
-                                    // The runtime uses Arc<Mutex> internally, so cloning
-                                    // the Arc<Runtime> is sufficient to share it.
-                                    let runtime = self.runtime.clone();
-                                    let (tx, rx) = mpsc::channel(1);
-                                    tokio::spawn(async move {
-                                        let result = runtime
-                                            .run_turn(&prompt)
-                                            .await
-                                            .map_err(|e| anyhow::anyhow!("{}", e));
-                                        let _ = tx.send(result).await;
-                                    });
-                                    self.pending_rx = Some(rx);
-                                }
-                                KeyCode::Char(c) => {
-                                    app.input.push(c);
-                                    needs_draw = true;
-                                }
-                                KeyCode::Backspace => {
-                                    app.input.pop();
-                                    needs_draw = true;
-                                }
-                                _ => {}
-                            }
+            if needs_draw {
+                self.draw_frame(terminal, app)?;
+                needs_draw = false;
+            }
+        }
+    }
+
+    fn apply_stream_msg(app: &mut App, msg: TurnStreamMsg) {
+        match msg {
+            TurnStreamMsg::Ui(TurnUiEvent::AssistantDelta(s)) => {
+                if !s.is_empty() {
+                    app.append_assistant_delta(&s);
+                }
+            }
+            TurnStreamMsg::Ui(TurnUiEvent::ToolStart {
+                id,
+                name,
+                args_preview,
+            }) => {
+                app.upsert_tool_card_start(&id, &name, &args_preview);
+            }
+            TurnStreamMsg::Ui(TurnUiEvent::ToolFinished {
+                id,
+                ok,
+                output_preview,
+            }) => {
+                app.finalize_tool_card(&id, ok, &output_preview);
+            }
+            TurnStreamMsg::Finished(Ok(s)) => {
+                app.finalize_assistant_turn(&s);
+                app.set_status("Turn completed".to_string());
+                app.turn_in_progress = false;
+            }
+            TurnStreamMsg::Finished(Err(e)) => {
+                app.add_message("error".to_string(), e, false);
+                app.set_status("Turn failed".to_string());
+                app.turn_in_progress = false;
+            }
+        }
+    }
+
+    fn draw_frame(
+        &self,
+        terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+        app: &App,
+    ) -> Result<()> {
+        let cfg = &*self.config;
+        let profile = &self.profile;
+        let version = env!("CARGO_PKG_VERSION");
+        let provider = cfg.agent.provider.as_str();
+        let model = cfg.agent.model.as_str();
+
+        terminal.draw(|f| {
+            let size = f.size();
+            let outer = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([
+                    Constraint::Length(1),
+                    Constraint::Min(3),
+                    Constraint::Length(3),
+                    Constraint::Length(1),
+                ])
+                .split(size);
+
+            widgets::render_tab_bar(f, outer[0], app.current_tab);
+
+            let content_area = outer[1];
+            match app.current_tab {
+                AppTab::Chat => widgets::render_chat_area(f, content_area, app),
+                AppTab::Settings => widgets::render_settings_tab(f, content_area, cfg, profile),
+            }
+
+            if app.current_tab == AppTab::Chat {
+                widgets::render_input_box(f, outer[2], app);
+            }
+
+            let cpu_usage = self.sys.global_cpu_info().cpu_usage();
+            let mem_used_mb = self.sys.used_memory() / 1_048_576;
+            let mem_total_mb = self.sys.total_memory() / 1_048_576;
+            widgets::render_status_bar(
+                f,
+                outer[3],
+                app,
+                cpu_usage,
+                mem_used_mb,
+                mem_total_mb,
+                version,
+                provider,
+                model,
+            );
+
+            if app.show_help {
+                widgets::render_help(f, size);
+            }
+            if app.show_slash_palette {
+                palette::render_slash_palette(f, size, &app.slash_filter, app.slash_palette_index);
+            }
+        })?;
+        Ok(())
+    }
+
+    async fn handle_event(
+        &mut self,
+        _terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+        app: &mut App,
+        event: Event,
+    ) -> Result<bool> {
+        match event {
+            Event::Key(key) if key.kind == KeyEventKind::Press => {
+                if app.show_slash_palette {
+                    return Ok(self.handle_palette_keys(app, key));
+                }
+                if key.modifiers.contains(KeyModifiers::CONTROL) {
+                    match key.code {
+                        KeyCode::Char('c') => return Ok(true),
+                        KeyCode::Char('l') => {
+                            app.clear();
+                            app.set_status("Chat cleared".to_string());
+                            return Ok(false);
                         }
-                        Event::Resize(_width, _height) => {
-                            // Terminal was resized. The next iteration of the loop
-                            // calls terminal.draw() which uses f.size() to get the
-                            // new dimensions, so the layout adjusts automatically.
-                            needs_draw = true;
+                        KeyCode::Char('u') => {
+                            app.input.clear();
+                            app.cursor_pos = 0;
+                            return Ok(false);
+                        }
+                        KeyCode::Home => {
+                            app.scroll_to_top();
+                            return Ok(false);
+                        }
+                        KeyCode::End => {
+                            app.scroll_to_bottom();
+                            return Ok(false);
                         }
                         _ => {}
                     }
                 }
+
+                if app.show_help {
+                    app.show_help = false;
+                    return Ok(false);
+                }
+
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') => return Ok(true),
+                    KeyCode::Char('?') | KeyCode::F(1) => {
+                        app.show_help = !app.show_help;
+                    }
+                    KeyCode::Tab => {
+                        app.current_tab = app.current_tab.next();
+                    }
+                    KeyCode::BackTab => {
+                        app.current_tab = app.current_tab.prev();
+                    }
+                    KeyCode::Up if app.current_tab == AppTab::Chat => {
+                        app.scroll_up(1);
+                    }
+                    KeyCode::Down if app.current_tab == AppTab::Chat => {
+                        app.scroll_down(1);
+                    }
+                    KeyCode::PageUp => app.scroll_up(5),
+                    KeyCode::PageDown => app.scroll_down(5),
+                    KeyCode::Enter
+                        if !app.input.is_empty()
+                            && !app.turn_in_progress
+                            && app.current_tab == AppTab::Chat =>
+                    {
+                        let raw = app.input.trim();
+                        if raw.starts_with('/') {
+                            let parts: Vec<&str> = raw.split_whitespace().collect();
+                            let cmd = parts[0];
+                            if let Some((_, sc, _)) = commands::SLASH_COMMANDS
+                                .iter()
+                                .find(|(name, _, _)| *name == cmd)
+                            {
+                                app.input.clear();
+                                app.cursor_pos = 0;
+                                if commands::dispatch(*sc, app) {
+                                    return Ok(true);
+                                }
+                                return Ok(false);
+                            }
+                        }
+
+                        let prompt = app.input.clone();
+                        app.add_message("user".to_string(), prompt.clone(), true);
+                        app.input.clear();
+                        app.cursor_pos = 0;
+                        app.turn_in_progress = true;
+
+                        let runtime = self.ensure_runtime().await?.clone();
+                        let (tx, rx) = mpsc::unbounded_channel();
+                        self.pending_rx = Some(rx);
+                        let tx_run = tx.clone();
+                        tokio::spawn(async move {
+                            runtime.run_turn_with_stream(&prompt, &tx_run).await;
+                        });
+                    }
+                    KeyCode::Left => app.move_cursor_left(),
+                    KeyCode::Right => app.move_cursor_right(),
+                    KeyCode::Home => {
+                        if key.modifiers.contains(KeyModifiers::CONTROL) {
+                            app.scroll_to_top();
+                        } else {
+                            app.go_to_start();
+                        }
+                    }
+                    KeyCode::End => {
+                        if key.modifiers.contains(KeyModifiers::CONTROL) {
+                            app.scroll_to_bottom();
+                        } else {
+                            app.go_to_end();
+                        }
+                    }
+                    KeyCode::Delete => app.delete_char(),
+                    KeyCode::Backspace => app.backspace(),
+                    KeyCode::Char(c) => {
+                        self.handle_char_input(app, c)?;
+                    }
+                    _ => {}
+                }
             }
+            Event::Resize(_, _) => {}
+            _ => {}
+        }
+        Ok(false)
+    }
+
+    fn handle_char_input(&mut self, app: &mut App, c: char) -> Result<()> {
+        let col = app.input.chars().count();
+        if app.current_tab == AppTab::Chat && c == '/' && col == 0 {
+            app.show_slash_palette = true;
+            app.slash_filter = "/".to_string();
+            app.slash_palette_index = 0;
+            app.insert_char(c);
+            return Ok(());
+        }
+        app.insert_char(c);
+        if app.show_slash_palette {
+            app.slash_filter = app.input.clone();
+            app.slash_palette_index =
+                palette::clamp_selection(&app.slash_filter, app.slash_palette_index);
+        }
+        Ok(())
+    }
+
+    fn handle_palette_keys(&mut self, app: &mut App, key: crossterm::event::KeyEvent) -> bool {
+        match key.code {
+            KeyCode::Esc => {
+                app.show_slash_palette = false;
+                false
+            }
+            KeyCode::Up => {
+                if app.slash_palette_index > 0 {
+                    app.slash_palette_index -= 1;
+                }
+                false
+            }
+            KeyCode::Down => {
+                app.slash_palette_index = app.slash_palette_index.saturating_add(1);
+                app.slash_palette_index =
+                    palette::clamp_selection(&app.slash_filter, app.slash_palette_index);
+                false
+            }
+            KeyCode::Enter => {
+                if let Some(cmd) =
+                    palette::selected_cmd(&app.slash_filter, app.slash_palette_index)
+                {
+                    app.show_slash_palette = false;
+                    app.input.clear();
+                    app.cursor_pos = 0;
+                    commands::dispatch(cmd, app)
+                } else {
+                    false
+                }
+            }
+            KeyCode::Backspace => {
+                app.backspace();
+                app.slash_filter = app.input.clone();
+                if !app.input.starts_with('/') {
+                    app.show_slash_palette = false;
+                }
+                app.slash_palette_index =
+                    palette::clamp_selection(&app.slash_filter, app.slash_palette_index);
+                false
+            }
+            KeyCode::Char(c) => {
+                self.handle_char_input(app, c).unwrap_or(());
+                false
+            }
+            _ => false,
         }
     }
 }

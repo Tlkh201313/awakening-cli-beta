@@ -55,7 +55,7 @@ impl Provider for AnthropicProvider {
                         MessageRole::User => "user".to_string(),
                         MessageRole::Assistant => "assistant".to_string(),
                         MessageRole::Tool => "user".to_string(),
-                        MessageRole::System => unreachable!(),
+                        MessageRole::System => "system".to_string(),
                     }),
                 );
                 obj.insert("content".to_string(), serde_json::Value::String(m.content));
@@ -197,7 +197,7 @@ impl Provider for AnthropicProvider {
                         MessageRole::User => "user".to_string(),
                         MessageRole::Assistant => "assistant".to_string(),
                         MessageRole::Tool => "user".to_string(),
-                        MessageRole::System => unreachable!(),
+                        MessageRole::System => "system".to_string(),
                     }),
                 );
                 obj.insert("content".to_string(), serde_json::Value::String(m.content));

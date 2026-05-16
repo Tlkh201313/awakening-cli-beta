@@ -14,15 +14,17 @@ pub struct AnthropicProvider {
 }
 
 impl AnthropicProvider {
-    pub fn new(api_key: Option<String>) -> Self {
+    pub fn new(api_key: Option<String>) -> LlmResult<Self> {
         let key = api_key
             .or_else(|| env::var("ANTHROPIC_API_KEY").ok())
-            .expect("Anthropic API key required (set ANTHROPIC_API_KEY or pass explicitly)");
+            .ok_or_else(|| LlmError::InvalidApiKey {
+                message: "Anthropic API key required (set ANTHROPIC_API_KEY or pass explicitly)".to_string(),
+            })?;
 
-        Self {
+        Ok(Self {
             client: Client::new(),
             api_key: key,
-        }
+        })
     }
 
     fn map_error(&self, status: u16, body: &str) -> LlmError {

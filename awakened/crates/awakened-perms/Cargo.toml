@@ -6,6 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+description = "Permission policies and checks for tool and shell execution"
 
 [dependencies]
 serde = { workspace = true }

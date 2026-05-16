@@ -41,14 +41,14 @@ pub struct WebFetchTool {
 }
 
 impl WebFetchTool {
-    pub fn new() -> Self {
+    pub fn new() -> std::result::Result<Self, WebError> {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(FETCH_TIMEOUT_SECS))
             .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
             .user_agent("Mozilla/5.0 (compatible; AWAKENED/0.1)")
             .build()
-            .expect("failed to build HTTP client");
-        Self { client }
+            .map_err(WebError::HttpError)?;
+        Ok(Self { client })
     }
 
     /// Validate that a URL is well-formed
@@ -142,7 +142,7 @@ impl WebFetchTool {
 
 impl Default for WebFetchTool {
     fn default() -> Self {
-        Self::new()
+        Self::new().expect("WebFetchTool: failed to build HTTP client (check TLS availability)")
     }
 }
 
@@ -303,7 +303,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_execute_missing_url() {
-        let tool = WebFetchTool::new();
+        let tool = WebFetchTool::new().unwrap();
         let result = tool.execute(HashMap::new()).await.unwrap();
         assert!(!result.success);
         assert!(result.error.unwrap().contains("url"));
@@ -311,7 +311,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_execute_empty_url() {
-        let tool = WebFetchTool::new();
+        let tool = WebFetchTool::new().unwrap();
         let result = tool
             .execute(HashMap::from([(
                 "url".to_string(),
@@ -324,7 +324,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_execute_invalid_url() {
-        let tool = WebFetchTool::new();
+        let tool = WebFetchTool::new().unwrap();
         let result = tool
             .execute(HashMap::from([(
                 "url".to_string(),
@@ -338,7 +338,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_execute_ftp_url_rejected() {
-        let tool = WebFetchTool::new();
+        let tool = WebFetchTool::new().unwrap();
         let result = tool
             .execute(HashMap::from([(
                 "url".to_string(),

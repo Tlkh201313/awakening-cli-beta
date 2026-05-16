@@ -245,7 +245,7 @@ impl McpManager {
         let arguments = if args.is_null() {
             None
         } else {
-            Some(serde_json::from_value(args.clone()).map_err(|e| McpError::SerializeError(e))?)
+            Some(serde_json::from_value(args.clone()).map_err(McpError::SerializeError)?)
         };
 
         let param = CallToolRequestParam {
@@ -306,7 +306,9 @@ impl McpManager {
         if let Some(conn_arc) = self.connections.remove(server_name) {
             let mut conn = conn_arc.lock().await;
             if let Some(client) = conn.client.take() {
-                let _ = client.cancel().await;
+                if let Err(e) = client.cancel().await {
+                    tracing::warn!(server = %server_name, error = %e, "Failed to cancel MCP client during disconnect");
+                }
             }
             drop(conn);
             self.proxy_tools.retain(|t| t.server_name != server_name);

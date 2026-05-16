@@ -9,6 +9,7 @@ description = "Configuration management for AWAKENED"
 
 [dependencies]
 serde.workspace = true
+serde_json.workspace = true
 toml.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true

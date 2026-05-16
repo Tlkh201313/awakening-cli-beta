@@ -15,16 +15,18 @@ pub struct OpenAIProvider {
 }
 
 impl OpenAIProvider {
-    pub fn new(api_key: Option<String>) -> Self {
+    pub fn new(api_key: Option<String>) -> LlmResult<Self> {
         let key = api_key
             .or_else(|| env::var("OPENAI_API_KEY").ok())
-            .expect("OpenAI API key required (set OPENAI_API_KEY or pass explicitly)");
+            .ok_or_else(|| LlmError::InvalidApiKey {
+                message: "OpenAI API key required (set OPENAI_API_KEY or pass explicitly)".to_string(),
+            })?;
 
-        Self {
+        Ok(Self {
             client: Client::new(),
             api_key: key,
             base_url: "https://api.openai.com/v1".to_string(),
-        }
+        })
     }
 
     pub fn with_base_url(mut self, base_url: String) -> Self {

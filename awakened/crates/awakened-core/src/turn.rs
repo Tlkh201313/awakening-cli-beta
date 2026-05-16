@@ -2,6 +2,30 @@ use awakened_llm::MessageRole;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// UI-facing events during tool execution (streaming assistant tokens optional).
+#[derive(Debug, Clone)]
+pub enum TurnUiEvent {
+    AssistantDelta(String),
+    ToolStart {
+        id: String,
+        name: String,
+        args_preview: String,
+    },
+    ToolFinished {
+        id: String,
+        ok: bool,
+        output_preview: String,
+    },
+}
+
+/// Multiplexed turn updates for interactive UIs.
+#[derive(Debug, Clone)]
+pub enum TurnStreamMsg {
+    Ui(TurnUiEvent),
+    /// Final outcome after history/memory updates (`Ok` = assistant text).
+    Finished(Result<String, String>),
+}
+
 /// A turn request from user or system
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TurnRequest {

@@ -6,6 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
+description = "Structured plans and approval tools for agent workflows"
 
 [dependencies]
 awakened-tools = { path = "../awakened-tools" }

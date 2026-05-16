@@ -188,3 +188,162 @@ impl Default for PluginRegistry {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin::{Plugin, PluginState};
+    use anyhow::Result;
+
+    #[derive(Debug)]
+    struct DummyPlugin {
+        name: String,
+    }
+
+    #[async_trait::async_trait]
+    impl Plugin for DummyPlugin {
+        fn name(&self) -> &str {
+            &self.name
+        }
+        fn version(&self) -> &str {
+            "1.0.0"
+        }
+        fn description(&self) -> &str {
+            "dummy"
+        }
+        async fn install(&mut self) -> Result<()> {
+            Ok(())
+        }
+        async fn activate(&mut self) -> Result<()> {
+            Ok(())
+        }
+        async fn deactivate(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    fn dummy(name: &str) -> Box<dyn Plugin> {
+        Box::new(DummyPlugin {
+            name: name.to_string(),
+        })
+    }
+
+    #[test]
+    fn test_new_registry_is_empty() {
+        let reg = PluginRegistry::new();
+        assert!(reg.is_empty());
+        assert_eq!(reg.len(), 0);
+    }
+
+    #[test]
+    fn test_register_plugin() {
+        let mut reg = PluginRegistry::new();
+        reg.register(dummy("alpha"));
+        assert!(!reg.is_empty());
+        assert_eq!(reg.len(), 1);
+        assert!(reg.contains("alpha"));
+    }
+
+    #[test]
+    fn test_register_multiple() {
+        let mut reg = PluginRegistry::new();
+        reg.register(dummy("a"));
+        reg.register(dummy("b"));
+        assert_eq!(reg.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_install_plugin() {
+        let mut reg = PluginRegistry::new();
+        reg.register(dummy("p1"));
+        reg.install("p1").await.unwrap();
+        let info = reg.info("p1").unwrap();
+        assert_eq!(info.state, PluginState::Installed);
+    }
+
+    #[tokio::test]
+    async fn test_install_not_found() {
+        let mut reg = PluginRegistry::new();
+        let err = reg.install("missing").await.unwrap_err();
+        assert!(err.to_string().contains("not found"));
+    }
+
+    #[tokio::test]
+    async fn test_install_already_installed() {
+        let mut reg = PluginRegistry::new();
+        reg.register(dummy("p1"));
+        reg.install("p1").await.unwrap();
+        let err = reg.install("p1").await.unwrap_err();
+        assert!(err.to_string().contains("already installed"));
+    }
+
+    #[tokio::test]
+    async fn test_activate_deactivate() {
+        let mut reg = PluginRegistry::new();
+        reg.register(dummy("p1"));
+        reg.install("p1").await.unwrap();
+        reg.activate("p1").await.unwrap();
+        let info = reg.info("p1").unwrap();
+        assert_eq!(info.state, PluginState::Activated);
+        reg.deactivate("p1").await.unwrap();
+        let info = reg.info("p1").unwrap();
+        assert_eq!(info.state, PluginState::Stopped);
+    }
+
+    #[tokio::test]
+    async fn test_activate_not_found() {
+        let mut reg = PluginRegistry::new();
+        let err = reg.activate("missing").await.unwrap_err();
+        assert!(err.to_string().contains("not found"));
+    }
+
+    #[test]
+    fn test_info_updates_state() {
+        let mut reg = PluginRegistry::new();
+        reg.register(dummy("x"));
+        let info = reg.info("x").unwrap();
+        assert_eq!(info.state, PluginState::Discovered);
+    }
+
+    #[test]
+    fn test_info_not_found() {
+        let reg = PluginRegistry::new();
+        assert!(reg.info("missing").is_none());
+    }
+
+    #[test]
+    fn test_list_plugins() {
+        let mut reg = PluginRegistry::new();
+        reg.register(dummy("a"));
+        reg.register(dummy("b"));
+        let list = reg.list();
+        assert_eq!(list.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_active_plugins() {
+        let mut reg = PluginRegistry::new();
+        reg.register(dummy("a"));
+        reg.register(dummy("b"));
+        reg.install("a").await.unwrap();
+        reg.activate("a").await.unwrap();
+        let active = reg.active();
+        assert_eq!(active.len(), 1);
+        assert!(active.contains(&"a".to_string()));
+    }
+
+    #[test]
+    fn test_contains_and_len() {
+        let mut reg = PluginRegistry::new();
+        assert!(!reg.contains("x"));
+        reg.register(dummy("x"));
+        assert!(reg.contains("x"));
+        assert_eq!(reg.len(), 1);
+    }
+
+    #[test]
+    fn test_default_registry() {
+        let reg: PluginRegistry = Default::default();
+        assert!(reg.is_empty());
+    }
+}

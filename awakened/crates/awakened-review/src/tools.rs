@@ -410,7 +410,7 @@ mod tests {
             .unwrap();
         assert!(result.success);
         let json: Value = serde_json::from_str(&result.output).unwrap();
-        assert!(json["findings"].as_array().unwrap().len() > 0);
+        assert!(!json["findings"].as_array().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -419,7 +419,7 @@ mod tests {
         let result = tool.execute(diff_params()).await.unwrap();
         assert!(result.success);
         let json: Value = serde_json::from_str(&result.output).unwrap();
-        assert!(json["findings"].as_array().unwrap().len() > 0);
+        assert!(!json["findings"].as_array().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -431,7 +431,7 @@ mod tests {
             .unwrap();
         assert!(result.success);
         let json: Value = serde_json::from_str(&result.output).unwrap();
-        assert!(json["findings"].as_array().unwrap().len() > 0);
+        assert!(!json["findings"].as_array().unwrap().is_empty());
         assert_eq!(json["review_type"], "Security");
     }
 
@@ -450,7 +450,7 @@ mod tests {
             .unwrap();
         assert!(result.success);
         let json: Value = serde_json::from_str(&result.output).unwrap();
-        assert!(json["findings"].as_array().unwrap().len() > 0);
+        assert!(!json["findings"].as_array().unwrap().is_empty());
         assert_eq!(json["review_type"], "Performance");
     }
 

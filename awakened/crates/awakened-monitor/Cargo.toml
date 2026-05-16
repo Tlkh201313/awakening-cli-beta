@@ -2,6 +2,11 @@
 name = "awakened-monitor"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Resource usage, hardware stats, and optional jemalloc introspection"
 
 [dependencies]
 sysinfo = "0.33"

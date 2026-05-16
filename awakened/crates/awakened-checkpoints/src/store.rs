@@ -70,7 +70,7 @@ impl CheckpointStore {
             }
         }
 
-        checkpoints.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+        checkpoints.sort_by_key(|c| c.created_at);
         Ok(checkpoints)
     }
 
@@ -122,7 +122,7 @@ impl CheckpointStore {
         let mut checkpoints = self.load(session_id)?;
 
         if checkpoints.len() > MAX_CHECKPOINTS_PER_SESSION {
-            checkpoints.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+            checkpoints.sort_by_key(|c| c.created_at);
 
             let to_remove = checkpoints.len() - MAX_CHECKPOINTS_PER_SESSION;
 

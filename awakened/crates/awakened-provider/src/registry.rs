@@ -373,8 +373,14 @@ impl ProviderRegistry {
             }
         };
 
-        self.instances.insert(def.id.clone(), instance);
-        Ok(self.instances.get(&def.id).map(|p| p.as_ref()).unwrap())
+        let id = def.id.clone();
+        debug_assert!(!self.instances.contains_key(&id), "provider id must be unique on insert");
+        self.instances.insert(id.clone(), instance);
+        Ok(self
+            .instances
+            .get(&id)
+            .map(|p| p.as_ref())
+            .expect("registry invariant: key just inserted"))
     }
 
     pub fn list(&self) -> Vec<&ProviderDefinition> {
