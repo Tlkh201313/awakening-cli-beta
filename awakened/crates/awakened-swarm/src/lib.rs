@@ -1,11 +1,12 @@
 pub mod error;
-pub mod swarm;
-pub mod registry;
 pub mod message;
 pub mod plan;
+pub mod registry;
+pub mod swarm;
+pub mod tools;
 
 pub use error::{SwarmError, SwarmResult};
-pub use swarm::{Swarm, SwarmAgent, SwarmState};
+pub use message::{MessageBus, SwarmMessage};
+pub use plan::{PlanStatus, PlanTask, SwarmPlan, TaskStatus};
 pub use registry::SwarmRegistry;
-pub use message::{SwarmMessage, MessageBus};
-pub use plan::{SwarmPlan, PlanTask, TaskStatus, PlanStatus};
+pub use swarm::{Swarm, SwarmAgent, SwarmState};

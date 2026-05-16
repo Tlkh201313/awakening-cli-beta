@@ -129,7 +129,11 @@ mod tests {
     fn test_search_by_content() {
         let dir = temp_dir();
         let mut store = AutoMemoryStore::new(dir);
-        store.add(make_entry("cargo build --release", Category::BuildCommand, 0.8));
+        store.add(make_entry(
+            "cargo build --release",
+            Category::BuildCommand,
+            0.8,
+        ));
         store.add(make_entry("use anyhow for errors", Category::Pattern, 0.6));
 
         let results = store.search("cargo");

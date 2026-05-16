@@ -54,7 +54,10 @@ pub struct DeleteCheckpointOutput {
 pub struct CreateCheckpointTool;
 
 impl CreateCheckpointTool {
-    pub fn execute(store: &CheckpointStore, input: CreateCheckpointInput) -> Result<CreateCheckpointOutput> {
+    pub fn execute(
+        store: &CheckpointStore,
+        input: CreateCheckpointInput,
+    ) -> Result<CreateCheckpointOutput> {
         tracing::info!(
             label = %input.label,
             session_id = %input.session_id,
@@ -79,7 +82,10 @@ impl CreateCheckpointTool {
 pub struct RestoreCheckpointTool;
 
 impl RestoreCheckpointTool {
-    pub fn execute(store: &CheckpointStore, input: RestoreCheckpointInput) -> Result<RestoreCheckpointOutput> {
+    pub fn execute(
+        store: &CheckpointStore,
+        input: RestoreCheckpointInput,
+    ) -> Result<RestoreCheckpointOutput> {
         tracing::info!(
             checkpoint_id = %input.id,
             base_dir = %input.base_dir.display(),
@@ -96,7 +102,10 @@ impl RestoreCheckpointTool {
 pub struct ListCheckpointsTool;
 
 impl ListCheckpointsTool {
-    pub fn execute(store: &CheckpointStore, input: ListCheckpointsInput) -> Result<ListCheckpointsOutput> {
+    pub fn execute(
+        store: &CheckpointStore,
+        input: ListCheckpointsInput,
+    ) -> Result<ListCheckpointsOutput> {
         tracing::info!(session_id = %input.session_id, "listing checkpoints");
 
         let checkpoints = store.list(&input.session_id)?;
@@ -108,7 +117,10 @@ impl ListCheckpointsTool {
 pub struct DeleteCheckpointTool;
 
 impl DeleteCheckpointTool {
-    pub fn execute(store: &CheckpointStore, input: DeleteCheckpointInput) -> Result<DeleteCheckpointOutput> {
+    pub fn execute(
+        store: &CheckpointStore,
+        input: DeleteCheckpointInput,
+    ) -> Result<DeleteCheckpointOutput> {
         tracing::info!(checkpoint_id = %input.id, "deleting checkpoint");
 
         store.delete(&input.id)?;
@@ -190,10 +202,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(restore_output.restored_files.len(), 1);
-        assert_eq!(
-            fs::read_to_string(base.join("test.txt")).unwrap(),
-            "hello"
-        );
+        assert_eq!(fs::read_to_string(base.join("test.txt")).unwrap(), "hello");
     }
 
     #[test]
@@ -222,11 +231,8 @@ mod tests {
         )
         .unwrap();
 
-        let output = ListCheckpointsTool::execute(
-            &store,
-            ListCheckpointsInput { session_id },
-        )
-        .unwrap();
+        let output =
+            ListCheckpointsTool::execute(&store, ListCheckpointsInput { session_id }).unwrap();
 
         assert_eq!(output.checkpoints.len(), 2);
     }

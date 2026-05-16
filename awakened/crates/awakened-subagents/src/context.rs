@@ -72,7 +72,9 @@ impl SubAgentContext {
     /// Truncate conversation to the last `max_messages` entries
     pub fn truncate(&mut self, max_messages: usize) {
         if self.conversation.len() > max_messages {
-            let keep = self.conversation.split_off(self.conversation.len() - max_messages);
+            let keep = self
+                .conversation
+                .split_off(self.conversation.len() - max_messages);
             self.conversation = keep;
         }
     }
@@ -80,11 +82,8 @@ impl SubAgentContext {
     /// Estimate token count (rough: ~1.3 tokens per character for English text)
     pub fn token_estimate(&self) -> usize {
         let system_tokens = self.system_prompt.len() / 4;
-        let conversation_tokens: usize = self
-            .conversation
-            .iter()
-            .map(|m| m.content.len() / 4)
-            .sum();
+        let conversation_tokens: usize =
+            self.conversation.iter().map(|m| m.content.len() / 4).sum();
         let file_tokens: usize = self.file_context.values().map(|c| c.len() / 4).sum();
         let memory_tokens: usize = self.memory_entries.iter().map(|e| e.len() / 4).sum();
         system_tokens + conversation_tokens + file_tokens + memory_tokens

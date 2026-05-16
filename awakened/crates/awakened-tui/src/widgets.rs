@@ -21,13 +21,7 @@ pub mod theme {
 }
 
 /// Render a message block
-pub fn render_message_block(
-    f: &mut Frame,
-    area: Rect,
-    title: &str,
-    content: &str,
-    is_error: bool,
-) {
+pub fn render_message_block(f: &mut Frame, area: Rect, title: &str, content: &str, is_error: bool) {
     let style = if is_error {
         Style::default()
             .fg(theme::STATUS_ERROR)
@@ -46,7 +40,11 @@ pub fn render_message_block(
 
 /// Render a status line
 pub fn render_status_line(f: &mut Frame, area: Rect, status: &str, is_active: bool) {
-    let color = if is_active { theme::STATUS_OK } else { theme::STATUS_WARN };
+    let color = if is_active {
+        theme::STATUS_OK
+    } else {
+        theme::STATUS_WARN
+    };
 
     let status_line = Paragraph::new(Line::from(Span::styled(
         status.to_string(),

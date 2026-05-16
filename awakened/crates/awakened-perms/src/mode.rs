@@ -99,9 +99,7 @@ impl std::str::FromStr for PermissionMode {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_lowercase().as_str() {
             "default" => Ok(PermissionMode::Default),
-            "accept-edits" | "acceptedits" | "accept_edits" => {
-                Ok(PermissionMode::AcceptEdits)
-            }
+            "accept-edits" | "acceptedits" | "accept_edits" => Ok(PermissionMode::AcceptEdits),
             "plan" => Ok(PermissionMode::Plan),
             "auto" => Ok(PermissionMode::Auto),
             "dont-ask" | "dontask" | "dont_ask" => Ok(PermissionMode::DontAsk),
@@ -184,25 +182,43 @@ mod tests {
 
     #[test]
     fn test_from_str() {
-        assert_eq!("default".parse::<PermissionMode>().unwrap(), PermissionMode::Default);
+        assert_eq!(
+            "default".parse::<PermissionMode>().unwrap(),
+            PermissionMode::Default
+        );
         assert_eq!(
             "accept-edits".parse::<PermissionMode>().unwrap(),
             PermissionMode::AcceptEdits
         );
-        assert_eq!("plan".parse::<PermissionMode>().unwrap(), PermissionMode::Plan);
-        assert_eq!("auto".parse::<PermissionMode>().unwrap(), PermissionMode::Auto);
+        assert_eq!(
+            "plan".parse::<PermissionMode>().unwrap(),
+            PermissionMode::Plan
+        );
+        assert_eq!(
+            "auto".parse::<PermissionMode>().unwrap(),
+            PermissionMode::Auto
+        );
         assert_eq!(
             "dont-ask".parse::<PermissionMode>().unwrap(),
             PermissionMode::DontAsk
         );
-        assert_eq!("bypass".parse::<PermissionMode>().unwrap(), PermissionMode::Bypass);
+        assert_eq!(
+            "bypass".parse::<PermissionMode>().unwrap(),
+            PermissionMode::Bypass
+        );
         assert!("unknown".parse::<PermissionMode>().is_err());
     }
 
     #[test]
     fn test_from_str_case_insensitive() {
-        assert_eq!("DEFAULT".parse::<PermissionMode>().unwrap(), PermissionMode::Default);
-        assert_eq!("BYPASS".parse::<PermissionMode>().unwrap(), PermissionMode::Bypass);
+        assert_eq!(
+            "DEFAULT".parse::<PermissionMode>().unwrap(),
+            PermissionMode::Default
+        );
+        assert_eq!(
+            "BYPASS".parse::<PermissionMode>().unwrap(),
+            PermissionMode::Bypass
+        );
     }
 
     #[test]

@@ -2,8 +2,8 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
 use tower_lsp::lsp_types::{
-    CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, Location, LocationLink,
-    Url,
+    CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyOutgoingCall, Location,
+    LocationLink, Url,
 };
 
 use crate::error::LspError;
@@ -85,12 +85,22 @@ impl NavigationTool {
         self.state.read().unwrap().ready
     }
 
-    pub fn go_to_definition(&self, _file: &str, _line: u32, _column: u32) -> Result<Vec<NavLocation>> {
+    pub fn go_to_definition(
+        &self,
+        _file: &str,
+        _line: u32,
+        _column: u32,
+    ) -> Result<Vec<NavLocation>> {
         self.ensure_ready()?;
         Ok(vec![])
     }
 
-    pub fn find_references(&self, _file: &str, _line: u32, _column: u32) -> Result<Vec<NavLocation>> {
+    pub fn find_references(
+        &self,
+        _file: &str,
+        _line: u32,
+        _column: u32,
+    ) -> Result<Vec<NavLocation>> {
         self.ensure_ready()?;
         Ok(vec![])
     }
@@ -105,21 +115,28 @@ impl NavigationTool {
         Ok(vec![])
     }
 
-    pub fn get_implementations(&self, _file: &str, _line: u32, _column: u32) -> Result<Vec<NavLocation>> {
+    pub fn get_implementations(
+        &self,
+        _file: &str,
+        _line: u32,
+        _column: u32,
+    ) -> Result<Vec<NavLocation>> {
         self.ensure_ready()?;
         Ok(vec![])
     }
 
-    pub fn get_type_definition(&self, _file: &str, _line: u32, _column: u32) -> Result<Vec<NavLocation>> {
+    pub fn get_type_definition(
+        &self,
+        _file: &str,
+        _line: u32,
+        _column: u32,
+    ) -> Result<Vec<NavLocation>> {
         self.ensure_ready()?;
         Ok(vec![])
     }
 
     #[allow(dead_code)]
-    pub(crate) fn resolve_locations(
-        &self,
-        locations: &Option<Vec<Location>>,
-    ) -> Vec<NavLocation> {
+    pub(crate) fn resolve_locations(&self, locations: &Option<Vec<Location>>) -> Vec<NavLocation> {
         match locations {
             Some(locs) => locs.iter().map(NavLocation::from_lsp).collect(),
             None => vec![],

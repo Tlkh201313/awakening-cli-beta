@@ -25,10 +25,8 @@ impl MemoryStore {
             .await
             .with_context(|| format!("Failed to create data directory: {:?}", self.data_dir))?;
 
-        tokio::fs::create_dir_all(self.data_dir.join("sessions"))
-            .await?;
-        tokio::fs::create_dir_all(self.data_dir.join("memory"))
-            .await?;
+        tokio::fs::create_dir_all(self.data_dir.join("sessions")).await?;
+        tokio::fs::create_dir_all(self.data_dir.join("memory")).await?;
 
         tracing::info!("Memory store initialized at: {:?}", self.data_dir);
         Ok(())
@@ -110,7 +108,10 @@ impl MemoryStore {
     /// Opens the file in append mode and writes one JSON line per entry,
     /// avoiding the read-modify-write race condition of append_memory.
     pub async fn append_memory_atomic(&self, session_id: Uuid, entry: &MemoryEntry) -> Result<()> {
-        let jsonl_path = self.data_dir.join("memory").join(format!("{}.jsonl", session_id));
+        let jsonl_path = self
+            .data_dir
+            .join("memory")
+            .join(format!("{}.jsonl", session_id));
         let line = serde_json::to_string(entry)?;
         let mut file = tokio::fs::OpenOptions::new()
             .create(true)
@@ -118,9 +119,11 @@ impl MemoryStore {
             .open(&jsonl_path)
             .await
             .with_context(|| format!("Failed to open JSONL file: {:?}", jsonl_path))?;
-        file.write_all(line.as_bytes()).await
+        file.write_all(line.as_bytes())
+            .await
             .with_context(|| format!("Failed to append to JSONL file: {:?}", jsonl_path))?;
-        file.write_all(b"\n").await
+        file.write_all(b"\n")
+            .await
             .with_context(|| format!("Failed to write newline to JSONL file: {:?}", jsonl_path))?;
         Ok(())
     }

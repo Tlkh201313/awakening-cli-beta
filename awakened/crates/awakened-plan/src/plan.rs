@@ -116,11 +116,7 @@ impl Plan {
         if self.steps.is_empty() {
             return 0.0;
         }
-        let completed = self
-            .steps
-            .iter()
-            .filter(|s| s.is_completed())
-            .count() as f32;
+        let completed = self.steps.iter().filter(|s| s.is_completed()).count() as f32;
         completed / self.steps.len() as f32
     }
 

@@ -43,7 +43,10 @@ impl BashExecTool {
     /// Check if a command contains dangerous patterns
     fn is_dangerous(&self, command: &str) -> Option<&'static str> {
         let lower = command.to_lowercase();
-        DANGEROUS_PATTERNS.iter().find(|&&p| lower.contains(p)).copied()
+        DANGEROUS_PATTERNS
+            .iter()
+            .find(|&&p| lower.contains(p))
+            .copied()
     }
 
     /// Validate working directory
@@ -52,9 +55,9 @@ impl BashExecTool {
             anyhow::bail!("Path traversal detected in working directory: must not contain '..'");
         }
 
-        let resolved = PathBuf::from(dir).canonicalize().with_context(|| {
-            format!("Failed to resolve working directory: {}", dir)
-        })?;
+        let resolved = PathBuf::from(dir)
+            .canonicalize()
+            .with_context(|| format!("Failed to resolve working directory: {}", dir))?;
 
         if !self.allowed_dirs.is_empty() {
             let allowed = self
@@ -121,9 +124,7 @@ impl Tool for BashExecTool {
             .and_then(|v| v.as_i64())
             .unwrap_or(30) as u64;
 
-        let working_dir = params
-            .get("working_dir")
-            .and_then(|v| v.as_str());
+        let working_dir = params.get("working_dir").and_then(|v| v.as_str());
 
         // Security: check for dangerous commands
         if let Some(pattern) = self.is_dangerous(command) {
@@ -190,7 +191,10 @@ impl Tool for BashExecTool {
                     Ok(ToolResult::error(error_msg).with_metadata(metadata))
                 }
             }
-            Ok(Err(e)) => Ok(ToolResult::error(format!("Failed to execute command: {}", e))),
+            Ok(Err(e)) => Ok(ToolResult::error(format!(
+                "Failed to execute command: {}",
+                e
+            ))),
             Err(_) => Ok(ToolResult::error(format!(
                 "Command timed out after {} seconds",
                 timeout_secs
@@ -235,7 +239,10 @@ mod tests {
         let result = tool
             .execute(HashMap::from([
                 ("command".to_string(), Value::String("ls".to_string())),
-                ("working_dir".to_string(), Value::String("../../etc".to_string())),
+                (
+                    "working_dir".to_string(),
+                    Value::String("../../etc".to_string()),
+                ),
             ]))
             .await
             .unwrap();

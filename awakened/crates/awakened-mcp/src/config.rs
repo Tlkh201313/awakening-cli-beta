@@ -65,10 +65,7 @@ impl McpConfig {
 
     pub fn load_project(project_dir: &Path) -> McpResult<Self> {
         let config_path = project_dir.join(".awakened").join("mcp.json");
-        tracing::info!(
-            "Loading project MCP config from: {}",
-            config_path.display()
-        );
+        tracing::info!("Loading project MCP config from: {}", config_path.display());
         Self::load_from_path(&config_path)
     }
 
@@ -110,16 +107,27 @@ impl McpConfig {
 
     fn load_from_path(path: &Path) -> McpResult<Self> {
         if !path.exists() {
-            tracing::debug!("Config file not found: {}, returning empty config", path.display());
+            tracing::debug!(
+                "Config file not found: {}, returning empty config",
+                path.display()
+            );
             return Ok(McpConfig::new());
         }
 
         let content = std::fs::read_to_string(path).map_err(|e| {
-            McpError::ConfigError(format!("Failed to read config file {}: {}", path.display(), e))
+            McpError::ConfigError(format!(
+                "Failed to read config file {}: {}",
+                path.display(),
+                e
+            ))
         })?;
 
         let config: McpConfig = serde_json::from_str(&content).map_err(|e| {
-            McpError::ConfigError(format!("Failed to parse config file {}: {}", path.display(), e))
+            McpError::ConfigError(format!(
+                "Failed to parse config file {}: {}",
+                path.display(),
+                e
+            ))
         })?;
 
         tracing::info!(
@@ -214,7 +222,10 @@ impl McpConfig {
                             .collect()
                     })
                     .unwrap_or_default();
-                McpTransport::Http { url: url.to_string(), headers }
+                McpTransport::Http {
+                    url: url.to_string(),
+                    headers,
+                }
             } else {
                 return Err(McpError::ConfigError(format!(
                     "Claude server '{}' has no command or url",
@@ -278,23 +289,32 @@ mod tests {
     #[test]
     fn test_mcp_config_merge() {
         let mut global = McpConfig::new();
-        global.servers.insert("server1".to_string(), McpServerConfig {
-            name: "server1".to_string(),
-            transport: McpTransport::stdio("node", vec!["global.js".to_string()]),
-            env: HashMap::new(),
-        });
+        global.servers.insert(
+            "server1".to_string(),
+            McpServerConfig {
+                name: "server1".to_string(),
+                transport: McpTransport::stdio("node", vec!["global.js".to_string()]),
+                env: HashMap::new(),
+            },
+        );
 
         let mut project = McpConfig::new();
-        project.servers.insert("server1".to_string(), McpServerConfig {
-            name: "server1".to_string(),
-            transport: McpTransport::stdio("node", vec!["project.js".to_string()]),
-            env: HashMap::new(),
-        });
-        project.servers.insert("server2".to_string(), McpServerConfig {
-            name: "server2".to_string(),
-            transport: McpTransport::stdio("python", vec!["server2.py".to_string()]),
-            env: HashMap::new(),
-        });
+        project.servers.insert(
+            "server1".to_string(),
+            McpServerConfig {
+                name: "server1".to_string(),
+                transport: McpTransport::stdio("node", vec!["project.js".to_string()]),
+                env: HashMap::new(),
+            },
+        );
+        project.servers.insert(
+            "server2".to_string(),
+            McpServerConfig {
+                name: "server2".to_string(),
+                transport: McpTransport::stdio("python", vec!["server2.py".to_string()]),
+                env: HashMap::new(),
+            },
+        );
 
         let merged = McpConfig::merge(global, project, None);
         assert_eq!(merged.servers.len(), 2);
@@ -336,7 +356,10 @@ mod tests {
         match &fs_server.transport {
             McpTransport::Stdio { command, args } => {
                 assert_eq!(command, "npx");
-                assert_eq!(args, &["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]);
+                assert_eq!(
+                    args,
+                    &["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+                );
             }
             _ => panic!("Expected Stdio for filesystem"),
         }

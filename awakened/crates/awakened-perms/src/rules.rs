@@ -90,12 +90,7 @@ impl PermissionRule {
     /// - `tool_pattern` must match the tool name (glob with optional parenthesized args)
     /// - `path_pattern` must match the path if both are present
     /// - `domain_pattern` must match the domain if both are present
-    pub fn matches(
-        &self,
-        tool_name: &str,
-        path: Option<&str>,
-        domain: Option<&str>,
-    ) -> bool {
+    pub fn matches(&self, tool_name: &str, path: Option<&str>, domain: Option<&str>) -> bool {
         let tool_matches = self.tool_matches(tool_name);
         let path_matches = match (&self.path_pattern, path) {
             (Some(pattern), Some(p)) => self.path_match(pattern, p),
@@ -216,7 +211,12 @@ impl PermissionRule {
 
         let (tool_pattern, path_pattern, domain_pattern) = Self::parse_rest(rest)?;
 
-        Ok(Self::new(action, tool_pattern, path_pattern, domain_pattern))
+        Ok(Self::new(
+            action,
+            tool_pattern,
+            path_pattern,
+            domain_pattern,
+        ))
     }
 
     fn parse_rest(input: &str) -> anyhow::Result<(String, Option<String>, Option<String>)> {
@@ -228,20 +228,12 @@ impl PermissionRule {
 
                 // Check for domain: prefix
                 if let Some(domain) = inner.strip_prefix("domain:") {
-                    return Ok((
-                        base.to_string(),
-                        None,
-                        Some(domain.to_string()),
-                    ));
+                    return Ok((base.to_string(), None, Some(domain.to_string())));
                 }
 
                 // Check if it looks like a path pattern (starts with / or contains /)
                 if inner.starts_with('/') || inner.contains('/') {
-                    return Ok((
-                        base.to_string(),
-                        Some(inner.to_string()),
-                        None,
-                    ));
+                    return Ok((base.to_string(), Some(inner.to_string()), None));
                 }
 
                 // Otherwise treat as tool argument pattern
@@ -273,12 +265,7 @@ mod tests {
 
     #[test]
     fn test_rule_simple_tool_match() {
-        let rule = PermissionRule::new(
-            PermissionAction::Allow,
-            "Bash",
-            None,
-            None,
-        );
+        let rule = PermissionRule::new(PermissionAction::Allow, "Bash", None, None);
         assert!(rule.matches("Bash", None, None));
         assert!(!rule.matches("Edit", None, None));
     }
@@ -325,12 +312,7 @@ mod tests {
 
     #[test]
     fn test_rule_with_tool_arg_pattern() {
-        let rule = PermissionRule::new(
-            PermissionAction::Deny,
-            "Bash(npm run *)",
-            None,
-            None,
-        );
+        let rule = PermissionRule::new(PermissionAction::Deny, "Bash(npm run *)", None, None);
         assert!(rule.matches("Bash", None, None));
         assert!(!rule.matches("Edit", None, None));
     }
@@ -388,12 +370,7 @@ mod tests {
 
     #[test]
     fn test_rule_display() {
-        let rule = PermissionRule::new(
-            PermissionAction::Allow,
-            "Bash",
-            None,
-            None,
-        );
+        let rule = PermissionRule::new(PermissionAction::Allow, "Bash", None, None);
         assert_eq!(format!("{rule}"), "allow Bash");
 
         let rule = PermissionRule::new(

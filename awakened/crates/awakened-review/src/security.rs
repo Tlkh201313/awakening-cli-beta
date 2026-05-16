@@ -126,9 +126,7 @@ impl SecurityScanner {
 
         for pattern in &self.patterns {
             for mat in pattern.pattern.find_iter(content) {
-                let line_number = content[..mat.start()]
-                    .lines()
-                    .count();
+                let line_number = content[..mat.start()].lines().count();
 
                 debug!(
                     pattern = pattern.name,
@@ -352,7 +350,10 @@ fn main() {
     println!("done");
 }"#;
         let findings = s.scan_file("test.rs", content);
-        let api_finding = findings.iter().find(|f| f.category == "hardcoded-secret").unwrap();
+        let api_finding = findings
+            .iter()
+            .find(|f| f.category == "hardcoded-secret")
+            .unwrap();
         assert_eq!(api_finding.line, Some(2));
     }
 

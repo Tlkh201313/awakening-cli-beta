@@ -5,12 +5,15 @@ use tracing::info;
 
 use awakened_tools::{Tool, ToolParam, ToolParamType, ToolResult};
 
-use crate::review::{CodeReview, Finding, ReviewType, Severity};
 use crate::reporter::ReviewReporter;
+use crate::review::{CodeReview, Finding, ReviewType, Severity};
 use crate::security::SecurityScanner;
 
 fn get_str(params: &HashMap<String, Value>, key: &str) -> Option<String> {
-    params.get(key).and_then(|v| v.as_str()).map(|s| s.to_string())
+    params
+        .get(key)
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
 }
 
 #[derive(Debug)]
@@ -85,9 +88,9 @@ impl Tool for CodeReviewTool {
             "code review completed"
         );
 
-        Ok(ToolResult::success(
-            serde_json::to_string_pretty(&ReviewReporter::format_json(&review))?,
-        ))
+        Ok(ToolResult::success(serde_json::to_string_pretty(
+            &ReviewReporter::format_json(&review),
+        )?))
     }
 }
 
@@ -163,9 +166,9 @@ impl Tool for SecurityReviewTool {
             "security review completed"
         );
 
-        Ok(ToolResult::success(
-            serde_json::to_string_pretty(&ReviewReporter::format_json(&review))?,
-        ))
+        Ok(ToolResult::success(serde_json::to_string_pretty(
+            &ReviewReporter::format_json(&review),
+        )?))
     }
 }
 
@@ -264,9 +267,9 @@ impl Tool for PerformanceReviewTool {
             "performance review completed"
         );
 
-        Ok(ToolResult::success(
-            serde_json::to_string_pretty(&ReviewReporter::format_json(&review))?,
-        ))
+        Ok(ToolResult::success(serde_json::to_string_pretty(
+            &ReviewReporter::format_json(&review),
+        )?))
     }
 }
 
@@ -360,9 +363,9 @@ impl Tool for StyleReviewTool {
             "style review completed"
         );
 
-        Ok(ToolResult::success(
-            serde_json::to_string_pretty(&ReviewReporter::format_json(&review))?,
-        ))
+        Ok(ToolResult::success(serde_json::to_string_pretty(
+            &ReviewReporter::format_json(&review),
+        )?))
     }
 }
 
@@ -401,7 +404,10 @@ mod tests {
     #[tokio::test]
     async fn test_code_review_tool_with_content() {
         let tool = CodeReviewTool;
-        let result = tool.execute(params("password = \"hunter2\";")).await.unwrap();
+        let result = tool
+            .execute(params("password = \"hunter2\";"))
+            .await
+            .unwrap();
         assert!(result.success);
         let json: Value = serde_json::from_str(&result.output).unwrap();
         assert!(json["findings"].as_array().unwrap().len() > 0);

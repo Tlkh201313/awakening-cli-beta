@@ -23,9 +23,11 @@ impl FileReadTool {
             anyhow::bail!("Path traversal detected: path must not contain '..'");
         }
 
-        let resolved = self.base_dir.join(path).canonicalize().with_context(|| {
-            format!("Failed to resolve path: {}", path)
-        })?;
+        let resolved = self
+            .base_dir
+            .join(path)
+            .canonicalize()
+            .with_context(|| format!("Failed to resolve path: {}", path))?;
 
         if !resolved.starts_with(&self.base_dir) {
             anyhow::bail!(
@@ -85,7 +87,10 @@ impl Tool for FileReadTool {
         };
 
         if !resolved.is_file() {
-            return Ok(ToolResult::error(format!("Not a file: {}", resolved.display())));
+            return Ok(ToolResult::error(format!(
+                "Not a file: {}",
+                resolved.display()
+            )));
         }
 
         let contents = tokio::fs::read_to_string(&resolved)
@@ -115,7 +120,10 @@ mod tests {
     async fn rejects_path_traversal() {
         let tool = FileReadTool::new("/tmp");
         let result = tool
-            .execute(HashMap::from([("path".to_string(), Value::String("../../etc/passwd".to_string()))]))
+            .execute(HashMap::from([(
+                "path".to_string(),
+                Value::String("../../etc/passwd".to_string()),
+            )]))
             .await
             .unwrap();
         assert!(!result.success);
@@ -126,7 +134,10 @@ mod tests {
     async fn rejects_nonexistent_file() {
         let tool = FileReadTool::new("/tmp");
         let result = tool
-            .execute(HashMap::from([("path".to_string(), Value::String("nonexistent.txt".to_string()))]))
+            .execute(HashMap::from([(
+                "path".to_string(),
+                Value::String("nonexistent.txt".to_string()),
+            )]))
             .await
             .unwrap();
         assert!(!result.success);

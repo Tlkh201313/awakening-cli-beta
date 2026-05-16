@@ -78,15 +78,13 @@ impl PermissionPolicy {
 
     /// Build a `PermissionChecker` from this policy.
     pub fn checker(&self) -> PermissionChecker {
-        PermissionChecker::with_rules(
-            self.allow_rules.clone(),
-            self.deny_rules.clone(),
-        )
+        PermissionChecker::with_rules(self.allow_rules.clone(), self.deny_rules.clone())
     }
 
     /// Serialize the policy to a JSON string.
     pub fn serialize(&self) -> anyhow::Result<String> {
-        serde_json::to_string_pretty(self).map_err(|e| anyhow::anyhow!("failed to serialize policy: {e}"))
+        serde_json::to_string_pretty(self)
+            .map_err(|e| anyhow::anyhow!("failed to serialize policy: {e}"))
     }
 
     /// Deserialize a policy from a JSON string.
@@ -103,18 +101,16 @@ impl PermissionPolicy {
             })?;
         }
         let json = self.serialize()?;
-        fs::write(path, json).map_err(|e| {
-            anyhow::anyhow!("failed to write policy to {}: {e}", path.display())
-        })?;
+        fs::write(path, json)
+            .map_err(|e| anyhow::anyhow!("failed to write policy to {}: {e}", path.display()))?;
         Ok(())
     }
 
     /// Load a policy from a JSON file.
     pub fn load_from_file(path: impl AsRef<Path>) -> anyhow::Result<Self> {
         let path = path.as_ref();
-        let content = fs::read_to_string(path).map_err(|e| {
-            anyhow::anyhow!("failed to read policy from {}: {e}", path.display())
-        })?;
+        let content = fs::read_to_string(path)
+            .map_err(|e| anyhow::anyhow!("failed to read policy from {}: {e}", path.display()))?;
         Self::deserialize(&content)
     }
 

@@ -12,6 +12,11 @@ awakened-config = { path = "../awakened-config" }
 awakened-memory = { path = "../awakened-memory" }
 awakened-tools = { path = "../awakened-tools" }
 awakened-llm = { path = "../awakened-llm" }
+awakened-provider = { path = "../awakened-provider" }
+awakened-skills = { path = "../awakened-skills" }
+awakened-mcp = { path = "../awakened-mcp" }
+awakened-subagents = { path = "../awakened-subagents" }
+awakened-swarm = { path = "../awakened-swarm" }
 
 tokio.workspace = true
 tokio-util.workspace = true

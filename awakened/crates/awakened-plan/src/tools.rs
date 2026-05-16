@@ -75,9 +75,10 @@ impl Tool for EnterPlanModeTool {
         let mut registry = self.registry.lock().unwrap();
         registry.set_mode(PlanMode::On);
         info!("Entered plan mode");
-        Ok(ToolResult::success("Plan mode activated. You are now in read-only planning mode.").with_metadata(
-            serde_json::json!({"mode": "On"}),
-        ))
+        Ok(
+            ToolResult::success("Plan mode activated. You are now in read-only planning mode.")
+                .with_metadata(serde_json::json!({"mode": "On"})),
+        )
     }
 }
 
@@ -110,9 +111,10 @@ impl Tool for ExitPlanModeTool {
         let mut registry = self.registry.lock().unwrap();
         registry.set_mode(PlanMode::Off);
         info!("Exited plan mode");
-        Ok(ToolResult::success("Plan mode deactivated. Normal execution resumed.").with_metadata(
-            serde_json::json!({"mode": "Off"}),
-        ))
+        Ok(
+            ToolResult::success("Plan mode deactivated. Normal execution resumed.")
+                .with_metadata(serde_json::json!({"mode": "Off"})),
+        )
     }
 }
 
@@ -285,7 +287,12 @@ impl Tool for UpdatePlanStepTool {
 
         let plan_id = match uuid::Uuid::parse_str(&plan_id_str) {
             Ok(id) => id,
-            Err(_) => return Ok(ToolResult::error(format!("Invalid plan_id: {}", plan_id_str))),
+            Err(_) => {
+                return Ok(ToolResult::error(format!(
+                    "Invalid plan_id: {}",
+                    plan_id_str
+                )))
+            }
         };
 
         let step_index = match params.get("step_index").and_then(|v| v.as_i64()) {
@@ -302,7 +309,10 @@ impl Tool for UpdatePlanStepTool {
         let plan = match registry.get_plan_mut(plan_id) {
             Some(p) => p,
             None => {
-                return Ok(ToolResult::error(format!("Plan not found: {}", plan_id_str)));
+                return Ok(ToolResult::error(format!(
+                    "Plan not found: {}",
+                    plan_id_str
+                )));
             }
         };
 
@@ -388,26 +398,36 @@ impl Tool for ApprovePlanTool {
 
         let plan_id = match uuid::Uuid::parse_str(&plan_id_str) {
             Ok(id) => id,
-            Err(_) => return Ok(ToolResult::error(format!("Invalid plan_id: {}", plan_id_str))),
+            Err(_) => {
+                return Ok(ToolResult::error(format!(
+                    "Invalid plan_id: {}",
+                    plan_id_str
+                )))
+            }
         };
 
         let mut registry = self.registry.lock().unwrap();
         let plan = match registry.get_plan_mut(plan_id) {
             Some(p) => p,
             None => {
-                return Ok(ToolResult::error(format!("Plan not found: {}", plan_id_str)));
+                return Ok(ToolResult::error(format!(
+                    "Plan not found: {}",
+                    plan_id_str
+                )));
             }
         };
 
         match plan.approve() {
             Ok(()) => {
                 info!(plan_id = %plan_id, "Plan approved");
-                Ok(ToolResult::success(format!("Plan '{}' approved for execution", plan.title))
-                    .with_metadata(serde_json::json!({
-                        "plan_id": plan_id_str,
-                        "title": plan.title,
-                        "state": "Approved",
-                    })))
+                Ok(
+                    ToolResult::success(format!("Plan '{}' approved for execution", plan.title))
+                        .with_metadata(serde_json::json!({
+                            "plan_id": plan_id_str,
+                            "title": plan.title,
+                            "state": "Approved",
+                        })),
+                )
             }
             Err(e) => Ok(ToolResult::error(e.to_string())),
         }
@@ -461,13 +481,16 @@ impl Tool for ListPlansTool {
         let output = if plans.is_empty() {
             "No plans found.".to_string()
         } else {
-            serde_json::to_string_pretty(&plans).unwrap_or_else(|_| "Failed to serialize plans".to_string())
+            serde_json::to_string_pretty(&plans)
+                .unwrap_or_else(|_| "Failed to serialize plans".to_string())
         };
 
-        Ok(ToolResult::success(output).with_metadata(serde_json::json!({
-            "plan_count": plans.len(),
-            "mode": format!("{:?}", mode),
-        })))
+        Ok(
+            ToolResult::success(output).with_metadata(serde_json::json!({
+                "plan_count": plans.len(),
+                "mode": format!("{:?}", mode),
+            })),
+        )
     }
 }
 
@@ -541,12 +564,12 @@ mod tests {
         let create_tool = CreatePlanTool::new(registry.clone());
         let mut params = HashMap::new();
         params.insert("title".to_string(), Value::String("Plan".to_string()));
-        params.insert(
-            "description".to_string(),
-            Value::String("Desc".to_string()),
-        );
+        params.insert("description".to_string(), Value::String("Desc".to_string()));
         let create_result = create_tool.execute(params).await.unwrap();
-        let plan_id = create_result.metadata["plan_id"].as_str().unwrap().to_string();
+        let plan_id = create_result.metadata["plan_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         let approve_tool = ApprovePlanTool::new(registry.clone());
         let mut approve_params = HashMap::new();
@@ -574,16 +597,16 @@ mod tests {
         let create_tool = CreatePlanTool::new(registry.clone());
         let mut params = HashMap::new();
         params.insert("title".to_string(), Value::String("Plan".to_string()));
-        params.insert(
-            "description".to_string(),
-            Value::String("Desc".to_string()),
-        );
+        params.insert("description".to_string(), Value::String("Desc".to_string()));
         params.insert(
             "steps".to_string(),
             Value::Array(vec![Value::String("Step 1".to_string())]),
         );
         let create_result = create_tool.execute(params).await.unwrap();
-        let plan_id = create_result.metadata["plan_id"].as_str().unwrap().to_string();
+        let plan_id = create_result.metadata["plan_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         let update_tool = UpdatePlanStepTool::new(registry.clone());
         let mut update_params = HashMap::new();
@@ -600,10 +623,7 @@ mod tests {
         let create_tool = CreatePlanTool::new(registry.clone());
         let mut params = HashMap::new();
         params.insert("title".to_string(), Value::String("Plan".to_string()));
-        params.insert(
-            "description".to_string(),
-            Value::String("Desc".to_string()),
-        );
+        params.insert("description".to_string(), Value::String("Desc".to_string()));
         create_tool.execute(params).await.unwrap();
 
         let list_tool = ListPlansTool::new(registry.clone());
@@ -627,14 +647,14 @@ mod tests {
         let tool = CreatePlanTool::new(registry.clone());
         let mut params = HashMap::new();
         params.insert("title".to_string(), Value::String("Plan".to_string()));
-        params.insert(
-            "description".to_string(),
-            Value::String("Desc".to_string()),
-        );
+        params.insert("description".to_string(), Value::String("Desc".to_string()));
         params.insert(
             "steps".to_string(),
             Value::Array(vec![Value::Object(serde_json::Map::from_iter([
-                ("description".to_string(), Value::String("Complex step".to_string())),
+                (
+                    "description".to_string(),
+                    Value::String("Complex step".to_string()),
+                ),
                 (
                     "tools_needed".to_string(),
                     Value::Array(vec![Value::String("bash".to_string())]),

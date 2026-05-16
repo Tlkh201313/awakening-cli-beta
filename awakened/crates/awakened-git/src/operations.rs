@@ -33,7 +33,8 @@ fn is_dangerous_with_confirm(command: &str, args: &[String]) -> bool {
     if is_dangerous(command, args).is_none() {
         return false;
     }
-    args.iter().any(|a| a == "--confirm" || a == "--yes" || a == "-y")
+    args.iter()
+        .any(|a| a == "--confirm" || a == "--yes" || a == "-y")
 }
 
 async fn run_git(
@@ -134,9 +135,7 @@ impl Tool for GitOperationsTool {
             })
             .unwrap_or_default();
 
-        let working_dir = params
-            .get("working_dir")
-            .and_then(|v| v.as_str());
+        let working_dir = params.get("working_dir").and_then(|v| v.as_str());
 
         // Safety check — bypass if --confirm flag present
         if !is_dangerous_with_confirm(&command, &args) {
@@ -226,7 +225,10 @@ mod tests {
     #[test]
     fn confirm_does_not_bypass_safe() {
         // Safe commands don't trigger dangerous check, so confirm flag is irrelevant
-        assert!(!is_dangerous_with_confirm("status", &["--confirm".to_string()]));
+        assert!(!is_dangerous_with_confirm(
+            "status",
+            &["--confirm".to_string()]
+        ));
     }
 
     #[test]

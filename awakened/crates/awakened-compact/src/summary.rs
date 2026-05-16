@@ -35,7 +35,9 @@ impl Summarizer {
             }
 
             for word in content.split_whitespace() {
-                let cleaned = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '.' && c != '/' && c != '-' && c != '_');
+                let cleaned = word.trim_matches(|c: char| {
+                    !c.is_alphanumeric() && c != '.' && c != '/' && c != '-' && c != '_'
+                });
                 if (cleaned.contains('.') || cleaned.contains('/') || cleaned.contains('\\'))
                     && (cleaned.ends_with(".rs")
                         || cleaned.ends_with(".toml")
@@ -216,8 +218,10 @@ mod tests {
     #[test]
     fn test_summarize_deduplicates_files() {
         let summarizer = Summarizer::new();
-        let msg =
-            CompactMessage::new("assistant", "Edited src/main.rs then fixed src/main.rs again");
+        let msg = CompactMessage::new(
+            "assistant",
+            "Edited src/main.rs then fixed src/main.rs again",
+        );
         let messages: Vec<&CompactMessage> = vec![&msg];
 
         let summary = summarizer.summarize(&messages);

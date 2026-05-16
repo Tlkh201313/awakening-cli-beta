@@ -58,16 +58,16 @@ impl Provider for AnthropicProvider {
                         MessageRole::System => unreachable!(),
                     }),
                 );
-                obj.insert(
-                    "content".to_string(),
-                    serde_json::Value::String(m.content),
-                );
+                obj.insert("content".to_string(), serde_json::Value::String(m.content));
                 serde_json::Value::Object(obj)
             })
             .collect();
 
         let mut body = serde_json::Map::new();
-        body.insert("model".to_string(), serde_json::Value::String(model.clone()));
+        body.insert(
+            "model".to_string(),
+            serde_json::Value::String(model.clone()),
+        );
         body.insert("messages".to_string(), serde_json::Value::Array(messages));
 
         if let Some(system) = system_message {
@@ -75,7 +75,13 @@ impl Provider for AnthropicProvider {
         }
 
         if let Some(temp) = request.temperature {
-            body.insert("temperature".to_string(), serde_json::Value::Number(serde_json::Number::from_f64(temp).unwrap_or(serde_json::Number::from_f64(1.0).unwrap())));
+            body.insert(
+                "temperature".to_string(),
+                serde_json::Value::Number(
+                    serde_json::Number::from_f64(temp)
+                        .unwrap_or(serde_json::Number::from_f64(1.0).unwrap()),
+                ),
+            );
         }
 
         if let Some(max) = request.max_tokens {
@@ -194,16 +200,16 @@ impl Provider for AnthropicProvider {
                         MessageRole::System => unreachable!(),
                     }),
                 );
-                obj.insert(
-                    "content".to_string(),
-                    serde_json::Value::String(m.content),
-                );
+                obj.insert("content".to_string(), serde_json::Value::String(m.content));
                 serde_json::Value::Object(obj)
             })
             .collect();
 
         let mut body = serde_json::Map::new();
-        body.insert("model".to_string(), serde_json::Value::String(request.model));
+        body.insert(
+            "model".to_string(),
+            serde_json::Value::String(request.model),
+        );
         body.insert("messages".to_string(), serde_json::Value::Array(messages));
         body.insert("stream".to_string(), serde_json::Value::Bool(true));
 

@@ -1,8 +1,8 @@
-use std::collections::HashMap;
-use std::path::PathBuf;
+use anyhow::Result;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use anyhow::Result;
+use std::collections::HashMap;
+use std::path::PathBuf;
 
 use crate::{Cell, CellType, Notebook};
 use awakened_tools::tool::{Tool, ToolError, ToolParam, ToolParamType, ToolResult};
@@ -25,25 +25,24 @@ impl Tool for ReadNotebookTool {
     }
 
     fn parameters(&self) -> Vec<ToolParam> {
-        vec![
-            ToolParam {
-                name: "path".to_string(),
-                description: "Path to the Jupyter notebook file".to_string(),
-                param_type: ToolParamType::String,
-                required: true,
-                default: None,
-            },
-        ]
+        vec![ToolParam {
+            name: "path".to_string(),
+            description: "Path to the Jupyter notebook file".to_string(),
+            param_type: ToolParamType::String,
+            required: true,
+            default: None,
+        }]
     }
 
     async fn execute(&self, params: HashMap<String, serde_json::Value>) -> Result<ToolResult> {
-        let path = params.get("path")
+        let path = params
+            .get("path")
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidParams("path required".to_string()))?;
 
         let path = PathBuf::from(path);
-        let notebook = Notebook::read(&path)
-            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
+        let notebook =
+            Notebook::read(&path).map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
 
         let output = serde_json::to_string_pretty(&notebook)
             .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
@@ -106,45 +105,64 @@ impl Tool for EditNotebookCellTool {
     }
 
     async fn execute(&self, params: HashMap<String, serde_json::Value>) -> Result<ToolResult> {
-        let path = params.get("path")
+        let path = params
+            .get("path")
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidParams("path required".to_string()))?;
-        let index = params.get("index")
+        let index = params
+            .get("index")
             .and_then(|v| v.as_i64())
-            .ok_or_else(|| ToolError::InvalidParams("index required".to_string()))? as usize;
-        let source = params.get("source").and_then(|v| v.as_str()).map(String::from);
-        let action = params.get("action")
+            .ok_or_else(|| ToolError::InvalidParams("index required".to_string()))?
+            as usize;
+        let source = params
+            .get("source")
+            .and_then(|v| v.as_str())
+            .map(String::from);
+        let action = params
+            .get("action")
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidParams("action required".to_string()))?;
 
         let path = PathBuf::from(path);
-        let mut notebook = Notebook::read(&path)
-            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
+        let mut notebook =
+            Notebook::read(&path).map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
 
         match action {
             "replace" => {
-                let source = source
-                    .ok_or_else(|| ToolError::InvalidParams("source required for replace".to_string()))?;
+                let source = source.ok_or_else(|| {
+                    ToolError::InvalidParams("source required for replace".to_string())
+                })?;
                 let cell = Cell::new_code(source);
-                notebook.update_cell(index, cell)
+                notebook
+                    .update_cell(index, cell)
                     .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
-            },
+            }
             "insert" => {
                 let source = source.unwrap_or_default();
                 let cell = Cell::new_code(source);
                 notebook.insert_cell(index, cell);
-            },
+            }
             "delete" => {
-                notebook.remove_cell(index)
+                notebook
+                    .remove_cell(index)
                     .ok_or_else(|| ToolError::ExecutionFailed("Invalid cell index".to_string()))?;
-            },
-            _ => return Err(ToolError::InvalidParams("action must be replace, insert, or delete".to_string()).into()),
+            }
+            _ => {
+                return Err(ToolError::InvalidParams(
+                    "action must be replace, insert, or delete".to_string(),
+                )
+                .into())
+            }
         }
 
-        notebook.write(&path)
+        notebook
+            .write(&path)
             .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
 
-        Ok(ToolResult::success(format!("Notebook updated. Cell count: {}", notebook.cell_count())))
+        Ok(ToolResult::success(format!(
+            "Notebook updated. Cell count: {}",
+            notebook.cell_count()
+        )))
     }
 }
 
@@ -173,31 +191,42 @@ impl Tool for ListNotebookCellsTool {
     }
 
     fn parameters(&self) -> Vec<ToolParam> {
-        vec![
-            ToolParam {
-                name: "path".to_string(),
-                description: "Path to the Jupyter notebook file".to_string(),
-                param_type: ToolParamType::String,
-                required: true,
-                default: None,
-            },
-        ]
+        vec![ToolParam {
+            name: "path".to_string(),
+            description: "Path to the Jupyter notebook file".to_string(),
+            param_type: ToolParamType::String,
+            required: true,
+            default: None,
+        }]
     }
 
     async fn execute(&self, params: HashMap<String, serde_json::Value>) -> Result<ToolResult> {
-        let path = params.get("path")
+        let path = params
+            .get("path")
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidParams("path required".to_string()))?;
 
         let path = PathBuf::from(path);
-        let notebook = Notebook::read(&path)
-            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
+        let notebook =
+            Notebook::read(&path).map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
 
-        let cells: Vec<CellInfo> = notebook.cells.iter().enumerate().map(|(i, c)| CellInfo {
-            index: i,
-            cell_type: c.cell_type.to_string(),
-            source_preview: c.source.lines().next().unwrap_or("").chars().take(50).collect(),
-        }).collect();
+        let cells: Vec<CellInfo> = notebook
+            .cells
+            .iter()
+            .enumerate()
+            .map(|(i, c)| CellInfo {
+                index: i,
+                cell_type: c.cell_type.to_string(),
+                source_preview: c
+                    .source
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(50)
+                    .collect(),
+            })
+            .collect();
 
         let output = serde_json::to_string_pretty(&cells)
             .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
@@ -244,23 +273,29 @@ impl Tool for ExecuteNotebookCellTool {
     }
 
     async fn execute(&self, params: HashMap<String, serde_json::Value>) -> Result<ToolResult> {
-        let path = params.get("path")
+        let path = params
+            .get("path")
             .and_then(|v| v.as_str())
             .ok_or_else(|| ToolError::InvalidParams("path required".to_string()))?;
-        let index = params.get("index")
+        let index = params
+            .get("index")
             .and_then(|v| v.as_i64())
-            .ok_or_else(|| ToolError::InvalidParams("index required".to_string()))? as usize;
+            .ok_or_else(|| ToolError::InvalidParams("index required".to_string()))?
+            as usize;
 
         let path = PathBuf::from(path);
-        let mut notebook = Notebook::read(&path)
-            .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
+        let mut notebook =
+            Notebook::read(&path).map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
 
-        let cell = notebook.get_cell(index)
+        let cell = notebook
+            .get_cell(index)
             .ok_or_else(|| ToolError::ExecutionFailed("Invalid cell index".to_string()))?
             .clone();
 
         if cell.cell_type != CellType::Code {
-            return Err(ToolError::ExecutionFailed("Can only execute code cells".to_string()).into());
+            return Err(
+                ToolError::ExecutionFailed("Can only execute code cells".to_string()).into(),
+            );
         }
 
         let executed_cell = Cell {
@@ -269,9 +304,11 @@ impl Tool for ExecuteNotebookCellTool {
             ..cell
         };
 
-        notebook.update_cell(index, executed_cell.clone())
+        notebook
+            .update_cell(index, executed_cell.clone())
             .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
-        notebook.write(&path)
+        notebook
+            .write(&path)
             .map_err(|e| ToolError::ExecutionFailed(e.to_string()))?;
 
         let output = serde_json::to_string_pretty(&executed_cell)
@@ -306,12 +343,19 @@ mod tests {
         let (_, path) = create_test_notebook();
         let tool = ReadNotebookTool;
         let mut params = HashMap::new();
-        params.insert("path".to_string(), serde_json::json!(path.to_str().unwrap()));
+        params.insert(
+            "path".to_string(),
+            serde_json::json!(path.to_str().unwrap()),
+        );
         let result = tool.execute(params).await;
         if let Err(ref e) = result {
             eprintln!("ERROR: {:?}", e);
         }
-        assert!(result.is_ok(), "read notebook tool failed: {:?}", result.err());
+        assert!(
+            result.is_ok(),
+            "read notebook tool failed: {:?}",
+            result.err()
+        );
         assert!(result.unwrap().success);
     }
 
@@ -320,7 +364,10 @@ mod tests {
         let (_, path) = create_test_notebook();
         let tool = EditNotebookCellTool;
         let mut params = HashMap::new();
-        params.insert("path".to_string(), serde_json::json!(path.to_str().unwrap()));
+        params.insert(
+            "path".to_string(),
+            serde_json::json!(path.to_str().unwrap()),
+        );
         params.insert("index".to_string(), serde_json::json!(0i64));
         params.insert("source".to_string(), serde_json::json!("y = 2"));
         params.insert("action".to_string(), serde_json::json!("replace"));
@@ -333,7 +380,10 @@ mod tests {
         let (_, path) = create_test_notebook();
         let tool = EditNotebookCellTool;
         let mut params = HashMap::new();
-        params.insert("path".to_string(), serde_json::json!(path.to_str().unwrap()));
+        params.insert(
+            "path".to_string(),
+            serde_json::json!(path.to_str().unwrap()),
+        );
         params.insert("index".to_string(), serde_json::json!(1i64));
         params.insert("source".to_string(), serde_json::json!("z = 3"));
         params.insert("action".to_string(), serde_json::json!("insert"));
@@ -348,7 +398,10 @@ mod tests {
         let (_, path) = create_test_notebook();
         let tool = EditNotebookCellTool;
         let mut params = HashMap::new();
-        params.insert("path".to_string(), serde_json::json!(path.to_str().unwrap()));
+        params.insert(
+            "path".to_string(),
+            serde_json::json!(path.to_str().unwrap()),
+        );
         params.insert("index".to_string(), serde_json::json!(0i64));
         params.insert("action".to_string(), serde_json::json!("delete"));
         let result = tool.execute(params).await;
@@ -362,7 +415,10 @@ mod tests {
         let (_, path) = create_test_notebook();
         let tool = ListNotebookCellsTool;
         let mut params = HashMap::new();
-        params.insert("path".to_string(), serde_json::json!(path.to_str().unwrap()));
+        params.insert(
+            "path".to_string(),
+            serde_json::json!(path.to_str().unwrap()),
+        );
         let result = tool.execute(params).await;
         assert!(result.is_ok());
     }
@@ -372,7 +428,10 @@ mod tests {
         let (_, path) = create_test_notebook();
         let tool = ExecuteNotebookCellTool;
         let mut params = HashMap::new();
-        params.insert("path".to_string(), serde_json::json!(path.to_str().unwrap()));
+        params.insert(
+            "path".to_string(),
+            serde_json::json!(path.to_str().unwrap()),
+        );
         params.insert("index".to_string(), serde_json::json!(0i64));
         let result = tool.execute(params).await;
         assert!(result.is_ok());

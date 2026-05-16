@@ -129,11 +129,9 @@ impl Tool for GitDiffTool {
 
         if exit_code != 0 && exit_code != 1 {
             // exit code 1 means diff found (normal), 0 means no diff
-            return Ok(ToolResult::error(format!(
-                "Git diff failed: {}",
-                stderr
-            ))
-            .with_metadata(metadata));
+            return Ok(
+                ToolResult::error(format!("Git diff failed: {}", stderr)).with_metadata(metadata)
+            );
         }
 
         if stdout.is_empty() {

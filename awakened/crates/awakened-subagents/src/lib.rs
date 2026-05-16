@@ -10,4 +10,6 @@ pub use context::{Message, MessageRole, SubAgentContext};
 pub use error::SubAgentError;
 pub use roles::AgentRole;
 pub use spawner::SubAgentSpawner;
-pub use tools::{AgentListTool, AgentMessageTool, AgentStatusTool, AgentTerminateTool, SpawnAgentTool};
+pub use tools::{
+    AgentListTool, AgentMessageTool, AgentStatusTool, AgentTerminateTool, SpawnAgentTool,
+};

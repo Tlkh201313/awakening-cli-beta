@@ -51,7 +51,12 @@ pub async fn create_schedule(
     input: CreateScheduleInput,
 ) -> Result<CreateScheduleOutput, CronError> {
     let id = scheduler
-        .create(input.name.clone(), input.prompt, input.cron_expr, input.max_runs)
+        .create(
+            input.name.clone(),
+            input.prompt,
+            input.cron_expr,
+            input.max_runs,
+        )
         .await?;
 
     let job = scheduler.get(&id).await.unwrap();

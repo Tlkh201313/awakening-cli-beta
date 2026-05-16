@@ -7,11 +7,15 @@ use awakened_core::Runtime;
 use awakened_server::Server;
 use awakened_tui::Tui;
 
+#[cfg(not(target_env = "msvc"))]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 #[derive(Parser)]
 #[command(name = "awakened")]
 #[command(author = "AWAKENED Contributors")]
 #[command(version = "0.1.0")]
-#[command(about = "High-performance CLI framework for intelligent agent systems", long_about = None)]
+#[command(about = "High-performance AI coding agent", long_about = None)]
 struct Cli {
     /// Enable verbose logging
     #[arg(short, long, global = true)]
@@ -38,10 +42,10 @@ enum Commands {
         host: String,
     },
 
-    /// Launch the terminal UI
+    /// Launch the terminal UI (default)
     Tui,
 
-    /// Run a single agent turn
+    /// Run a single agent turn (one-shot, non-interactive)
     Run {
         /// Input prompt
         prompt: String,
@@ -52,57 +56,78 @@ enum Commands {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
 
-    // Initialize tracing
-    let log_level = if cli.verbose {
-        "debug"
-    } else {
-        "info"
-    };
+    let log_level = if cli.verbose { "debug" } else { "info" };
 
     tracing_subscriber::registry()
         .with(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| format!("awakened={log_level},awakened_core={log_level},awakened_server={log_level},awakened_tui={log_level}").into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                format!(
+                    "awakened={log_level},awakened_core={log_level},\
+                     awakened_server={log_level},awakened_tui={log_level},\
+                     awakened_provider={log_level}"
+                )
+                .into()
+            }),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
 
     tracing::info!("AWAKENED v{} starting", env!("CARGO_PKG_VERSION"));
 
-    // Load configuration
     let config = match &cli.config {
         Some(path) => Config::load(path)?,
         None => Config::load_default()?,
     };
 
     match cli.command {
+        // ── Server mode ──────────────────────────────────────────────────────
         Some(Commands::Server { port, host }) => {
             tracing::info!("Starting server on {}:{}", host, port);
             let runtime = Runtime::new(config).await?;
             let server = Server::new(runtime, host, port);
-            server.start().await?;
+
+            tokio::select! {
+                result = server.start() => {
+                    if let Err(e) = result {
+                        tracing::error!("Server error: {}", e);
+                    }
+                }
+                _ = tokio::signal::ctrl_c() => {
+                    tracing::info!("Server received Ctrl+C, shutting down");
+                    // Server owns Runtime; state is saved inside the future above
+                }
+            }
         }
-        Some(Commands::Tui) => {
+
+        // ── TUI mode (default) ───────────────────────────────────────────────
+        Some(Commands::Tui) | None => {
             tracing::info!("Launching TUI");
             let runtime = Runtime::new(config).await?;
             let mut tui = Tui::new(runtime)?;
-            tui.run().await?;
+
+            // TUI::run() consumes/borrows the runtime internally; on exit we save state.
+            let result = tui.run().await;
+
+            // Shutdown saves session state regardless of clean/error exit
+            tui.shutdown().await.unwrap_or_else(|e| {
+                tracing::warn!("Shutdown error: {}", e);
+            });
+
+            result?;
         }
+
+        // ── One-shot run ──────────────────────────────────────────────────────
         Some(Commands::Run { prompt }) => {
-            tracing::info!("Running single turn with prompt: {}", prompt);
+            tracing::info!("Running one-shot turn");
             let runtime = Runtime::new(config).await?;
             let response = runtime.run_turn(&prompt).await?;
             println!("{}", response);
-        }
-        None => {
-            // Default: launch TUI
-            tracing::info!("No command specified, launching TUI");
-            let runtime = Runtime::new(config).await?;
-            let mut tui = Tui::new(runtime)?;
-            tui.run().await?;
+            runtime.shutdown().await.unwrap_or_else(|e| {
+                tracing::warn!("Shutdown error: {}", e);
+            });
         }
     }
 
-    tracing::info!("AWAKENED shutting down");
+    tracing::info!("AWAKENED exiting");
     Ok(())
 }

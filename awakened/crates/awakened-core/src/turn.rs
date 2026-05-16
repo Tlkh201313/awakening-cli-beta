@@ -1,6 +1,6 @@
+use awakened_llm::MessageRole;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use awakened_llm::MessageRole;
 
 /// A turn request from user or system
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -115,11 +115,10 @@ mod tests {
 
     #[test]
     fn test_turn_request_with_context() {
-        let req = TurnRequest::new("hello")
-            .with_context(vec![
-                TurnMessage::system("You are helpful"),
-                TurnMessage::user("Hi"),
-            ]);
+        let req = TurnRequest::new("hello").with_context(vec![
+            TurnMessage::system("You are helpful"),
+            TurnMessage::user("Hi"),
+        ]);
         assert_eq!(req.context.len(), 2);
     }
 

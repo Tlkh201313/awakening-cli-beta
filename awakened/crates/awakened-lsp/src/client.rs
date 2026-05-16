@@ -70,12 +70,14 @@ impl LspClient {
             root_uri: self.root_uri.clone(),
             capabilities: tower_lsp::lsp_types::ClientCapabilities {
                 text_document: Some(tower_lsp::lsp_types::TextDocumentClientCapabilities {
-                    synchronization: Some(tower_lsp::lsp_types::TextDocumentSyncClientCapabilities {
-                        did_save: Some(true),
-                        will_save: Some(false),
-                        will_save_wait_until: Some(false),
-                        ..Default::default()
-                    }),
+                    synchronization: Some(
+                        tower_lsp::lsp_types::TextDocumentSyncClientCapabilities {
+                            did_save: Some(true),
+                            will_save: Some(false),
+                            will_save_wait_until: Some(false),
+                            ..Default::default()
+                        },
+                    ),
                     definition: Some(tower_lsp::lsp_types::GotoCapability {
                         dynamic_registration: Some(false),
                         link_support: Some(true),

@@ -1,6 +1,8 @@
 use anyhow::Result;
 use crossterm::{
-    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers},
+    event::{
+        self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
+    },
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -14,6 +16,8 @@ use ratatui::{
 };
 use std::io;
 use std::sync::Arc;
+use std::time::Duration;
+use sysinfo::System;
 use tokio::sync::mpsc;
 
 use awakened_core::Runtime;
@@ -31,20 +35,16 @@ use crate::widgets::theme;
 /// for basic paste/IME support in modern crossterm.
 fn spawn_input_task() -> mpsc::UnboundedReceiver<Event> {
     let (tx, rx) = mpsc::unbounded_channel();
-    std::thread::spawn(move || {
-        loop {
-            match event::poll(std::time::Duration::from_millis(50)) {
-                Ok(true) => {
-                    match event::read() {
-                        Ok(event) => {
-                            let _ = tx.send(event);
-                        }
-                        Err(_) => break,
-                    }
+    std::thread::spawn(move || loop {
+        match event::poll(std::time::Duration::from_millis(50)) {
+            Ok(true) => match event::read() {
+                Ok(event) => {
+                    let _ = tx.send(event);
                 }
-                Ok(false) => continue,
                 Err(_) => break,
-            }
+            },
+            Ok(false) => continue,
+            Err(_) => break,
         }
     });
     rx
@@ -55,15 +55,27 @@ pub struct Tui {
     runtime: Arc<Runtime>,
     pending_rx: Option<mpsc::Receiver<Result<String>>>,
     input_rx: Option<mpsc::UnboundedReceiver<Event>>,
+    sys: System,
 }
 
 impl Tui {
     pub fn new(runtime: Runtime) -> Result<Self> {
+        let mut sys = System::new_all();
+        sys.refresh_all();
         Ok(Self {
             runtime: Arc::new(runtime),
             pending_rx: None,
             input_rx: None,
+            sys,
         })
+    }
+
+    /// Delegate graceful shutdown to the runtime (saves session state)
+    pub async fn shutdown(&self) -> anyhow::Result<()> {
+        self.runtime
+            .shutdown()
+            .await
+            .map_err(|e| anyhow::anyhow!("{}", e))
     }
 
     /// Run the TUI event loop
@@ -109,10 +121,22 @@ impl Tui {
     ) -> Result<()> {
         // Spawn the dedicated input task once at the start of the event loop
         self.input_rx = Some(spawn_input_task());
+        let mut needs_draw = true;
+
+        let mut last_sys_refresh = std::time::Instant::now();
 
         loop {
+            // Refresh system stats every 1 second
+            if last_sys_refresh.elapsed() > Duration::from_secs(1) {
+                self.sys.refresh_cpu_usage();
+                self.sys.refresh_memory();
+                last_sys_refresh = std::time::Instant::now();
+                needs_draw = true;
+            }
+
             // --- Draw ---
-            terminal.draw(|f| {
+            if needs_draw {
+                terminal.draw(|f| {
                 let chunks = Layout::default()
                     .direction(Direction::Vertical)
                     .margin(1)
@@ -161,14 +185,29 @@ impl Tui {
                 f.render_widget(input, chunks[1]);
 
                 // Status bar
-                let status = Paragraph::new(Line::from(vec![
-                    Span::styled("AWAKENED", Style::default().fg(Color::Green)),
-                    Span::raw(" | "),
-                    Span::raw(format!("Messages: {}", app.messages.len())),
-                ]))
-                .style(Style::default().bg(theme::BG_SECONDARY));
+                let status_text = if app.turn_in_progress {
+                    " ⚡ AGENT RUNNING..."
+                } else {
+                    " ⏺ READY"
+                };
+                
+                let cpu_usage = self.sys.global_cpu_info().cpu_usage();
+                let mem_used_mb = self.sys.used_memory() / 1_048_576;
+                let mem_total_mb = self.sys.total_memory() / 1_048_576;
+                let hw_text = format!(" CPU: {:.1}% | RAM: {}/{} MB ", cpu_usage, mem_used_mb, mem_total_mb);
+
+                let status_line = Line::from(vec![
+                    Span::styled(status_text, Style::default().fg(theme::ACCENT_PRIMARY)),
+                    Span::raw(" ".repeat(chunks[2].width.saturating_sub(status_text.len() as u16 + hw_text.len() as u16) as usize)),
+                    Span::styled(hw_text, Style::default().fg(theme::FG_SECONDARY)),
+                ]);
+
+                let status = Paragraph::new(status_line)
+                    .style(Style::default().bg(theme::BG_SECONDARY));
                 f.render_widget(status, chunks[2]);
             })?;
+                needs_draw = false;
+            }
 
             // --- Check for turn completion (non-blocking) ---
             // Take the receiver out so we avoid borrow conflicts with self.
@@ -179,9 +218,11 @@ impl Tui {
                         match result {
                             Ok(response) => {
                                 app.add_message("assistant".to_string(), response, false);
+                                needs_draw = true;
                             }
                             Err(e) => {
                                 app.add_message("error".to_string(), e.to_string(), false);
+                                needs_draw = true;
                             }
                         }
                         app.turn_in_progress = false;
@@ -194,6 +235,7 @@ impl Tui {
                             false,
                         );
                         app.turn_in_progress = false;
+                        needs_draw = true;
                     }
                     Err(mpsc::error::TryRecvError::Empty) => {
                         // Still running -- put the receiver back
@@ -222,6 +264,7 @@ impl Tui {
                                     app.add_message("user".to_string(), prompt.clone(), true);
                                     app.input.clear();
                                     app.turn_in_progress = true;
+                                    needs_draw = true;
 
                                     // Spawn the turn as a background tokio task.
                                     // The runtime uses Arc<Mutex> internally, so cloning
@@ -229,27 +272,33 @@ impl Tui {
                                     let runtime = self.runtime.clone();
                                     let (tx, rx) = mpsc::channel(1);
                                     tokio::spawn(async move {
-                                        let result = runtime.run_turn(&prompt).await.map_err(|e| anyhow::anyhow!("{}", e));
+                                        let result = runtime
+                                            .run_turn(&prompt)
+                                            .await
+                                            .map_err(|e| anyhow::anyhow!("{}", e));
                                         let _ = tx.send(result).await;
                                     });
                                     self.pending_rx = Some(rx);
                                 }
                                 KeyCode::Char(c) => {
                                     app.input.push(c);
+                                    needs_draw = true;
                                 }
                                 KeyCode::Backspace => {
                                     app.input.pop();
+                                    needs_draw = true;
                                 }
                                 _ => {}
                             }
                         }
                         Event::Resize(_width, _height) => {
-                        // Terminal was resized. The next iteration of the loop
-                        // calls terminal.draw() which uses f.size() to get the
-                        // new dimensions, so the layout adjusts automatically.
+                            // Terminal was resized. The next iteration of the loop
+                            // calls terminal.draw() which uses f.size() to get the
+                            // new dimensions, so the layout adjusts automatically.
+                            needs_draw = true;
+                        }
+                        _ => {}
                     }
-                    _ => {}
-                }
                 }
             }
         }

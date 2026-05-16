@@ -69,12 +69,12 @@ impl McpManager {
         Ok(())
     }
 
-    async fn connect_server(
-        &mut self,
-        name: &str,
-        config: &McpServerConfig,
-    ) -> McpResult<()> {
-        tracing::info!("Connecting to MCP server '{}' via {:?}", name, config.transport);
+    async fn connect_server(&mut self, name: &str, config: &McpServerConfig) -> McpResult<()> {
+        tracing::info!(
+            "Connecting to MCP server '{}' via {:?}",
+            name,
+            config.transport
+        );
 
         let connection = Arc::new(Mutex::new(ServerConnection::new(
             name.to_string(),
@@ -85,9 +85,7 @@ impl McpManager {
             McpTransport::Stdio { command, args } => {
                 self.connect_stdio(name, command, args, &config.env).await?
             }
-            McpTransport::Http { url, headers } => {
-                self.connect_http(name, url, headers).await?
-            }
+            McpTransport::Http { url, headers } => self.connect_http(name, url, headers).await?,
         };
 
         {
@@ -104,9 +102,10 @@ impl McpManager {
                 .map(|s| s.to_string())
                 .unwrap_or_default();
 
-            let input_schema: Value =
-                serde_json::from_value(serde_json::to_value(tool.input_schema.as_ref()).unwrap_or_default())
-                    .unwrap_or_default();
+            let input_schema: Value = serde_json::from_value(
+                serde_json::to_value(tool.input_schema.as_ref()).unwrap_or_default(),
+            )
+            .unwrap_or_default();
 
             let proxy = McpProxyTool::new(
                 format!("{}:{}", name, tool_name),
@@ -214,11 +213,7 @@ impl McpManager {
         self.proxy_tools.iter().collect()
     }
 
-    pub async fn execute_tool(
-        &self,
-        tool_name: &str,
-        args: Value,
-    ) -> McpResult<Value> {
+    pub async fn execute_tool(&self, tool_name: &str, args: Value) -> McpResult<Value> {
         let parts: Vec<&str> = tool_name.splitn(2, ':').collect();
         if parts.len() != 2 {
             return Err(McpError::ToolExecutionFailed(format!(
@@ -230,16 +225,14 @@ impl McpManager {
         let server_name = parts[0];
         let actual_tool_name = parts[1];
 
-        let connection = self.connections.get(server_name).ok_or_else(|| {
-            McpError::ServerNotFound(server_name.to_string())
-        })?;
+        let connection = self
+            .connections
+            .get(server_name)
+            .ok_or_else(|| McpError::ServerNotFound(server_name.to_string()))?;
 
         let conn = connection.lock().await;
         let client = conn.client().ok_or_else(|| {
-            McpError::ConnectionFailed(format!(
-                "Server '{}' has no active connection",
-                server_name
-            ))
+            McpError::ConnectionFailed(format!("Server '{}' has no active connection", server_name))
         })?;
 
         tracing::debug!(
@@ -252,11 +245,7 @@ impl McpManager {
         let arguments = if args.is_null() {
             None
         } else {
-            Some(
-                serde_json::from_value(args.clone()).map_err(|e| {
-                    McpError::SerializeError(e)
-                })?,
-            )
+            Some(serde_json::from_value(args.clone()).map_err(|e| McpError::SerializeError(e))?)
         };
 
         let param = CallToolRequestParam {
@@ -320,8 +309,7 @@ impl McpManager {
                 let _ = client.cancel().await;
             }
             drop(conn);
-            self.proxy_tools
-                .retain(|t| t.server_name != server_name);
+            self.proxy_tools.retain(|t| t.server_name != server_name);
             tracing::info!("Disconnected MCP server '{}'", server_name);
             Ok(())
         } else {
@@ -330,8 +318,7 @@ impl McpManager {
     }
 
     pub async fn disconnect_all(&mut self) {
-        let server_names: Vec<String> =
-            self.connections.keys().cloned().collect();
+        let server_names: Vec<String> = self.connections.keys().cloned().collect();
 
         for name in server_names {
             if let Err(e) = self.disconnect(&name).await {

@@ -78,11 +78,7 @@ impl CheckpointStore {
         let path = self.checkpoint_path(id);
 
         if !path.exists() {
-            return Err(CheckpointError::NotFound(format!(
-                "Checkpoint {} not found",
-                id
-            ))
-            .into());
+            return Err(CheckpointError::NotFound(format!("Checkpoint {} not found", id)).into());
         }
 
         let content = std::fs::read_to_string(&path)?;
@@ -94,11 +90,7 @@ impl CheckpointStore {
         let path = self.checkpoint_path(id);
 
         if !path.exists() {
-            return Err(CheckpointError::NotFound(format!(
-                "Checkpoint {} not found",
-                id
-            ))
-            .into());
+            return Err(CheckpointError::NotFound(format!("Checkpoint {} not found", id)).into());
         }
 
         std::fs::remove_file(&path)?;

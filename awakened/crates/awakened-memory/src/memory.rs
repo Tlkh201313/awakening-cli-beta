@@ -1,6 +1,6 @@
-use std::cmp::Ordering;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use uuid::Uuid;
 
 /// Types of memory entries
@@ -75,7 +75,11 @@ impl Memory {
                 .entries
                 .iter()
                 .enumerate()
-                .min_by(|(_, a), (_, b)| a.importance.partial_cmp(&b.importance).unwrap_or(Ordering::Equal))
+                .min_by(|(_, a), (_, b)| {
+                    a.importance
+                        .partial_cmp(&b.importance)
+                        .unwrap_or(Ordering::Equal)
+                })
                 .map(|(idx, _)| idx)
             {
                 self.entries.remove(min_idx);
@@ -137,19 +141,18 @@ mod tests {
 
     #[test]
     fn test_memory_entry_with_importance() {
-        let entry = MemoryEntry::new(MemoryType::LongTerm, "important".to_string())
-            .with_importance(0.9);
+        let entry =
+            MemoryEntry::new(MemoryType::LongTerm, "important".to_string()).with_importance(0.9);
         assert_eq!(entry.importance, 0.9);
     }
 
     #[test]
     fn test_memory_entry_importance_clamped() {
-        let entry = MemoryEntry::new(MemoryType::LongTerm, "test".to_string())
-            .with_importance(5.0);
+        let entry = MemoryEntry::new(MemoryType::LongTerm, "test".to_string()).with_importance(5.0);
         assert_eq!(entry.importance, 1.0);
 
-        let entry = MemoryEntry::new(MemoryType::LongTerm, "test".to_string())
-            .with_importance(-1.0);
+        let entry =
+            MemoryEntry::new(MemoryType::LongTerm, "test".to_string()).with_importance(-1.0);
         assert_eq!(entry.importance, 0.0);
     }
 
@@ -158,8 +161,14 @@ mod tests {
         let mut memory = Memory::new(10);
         assert!(memory.is_empty());
 
-        memory.add(MemoryEntry::new(MemoryType::ShortTerm, "entry1".to_string()));
-        memory.add(MemoryEntry::new(MemoryType::ShortTerm, "entry2".to_string()));
+        memory.add(MemoryEntry::new(
+            MemoryType::ShortTerm,
+            "entry1".to_string(),
+        ));
+        memory.add(MemoryEntry::new(
+            MemoryType::ShortTerm,
+            "entry2".to_string(),
+        ));
         assert_eq!(memory.len(), 2);
     }
 
@@ -167,9 +176,12 @@ mod tests {
     fn test_memory_evicts_lowest_importance() {
         let mut memory = Memory::new(2);
         memory.add(MemoryEntry::new(MemoryType::ShortTerm, "low".to_string()).with_importance(0.1));
-        memory.add(MemoryEntry::new(MemoryType::ShortTerm, "high".to_string()).with_importance(0.9));
+        memory
+            .add(MemoryEntry::new(MemoryType::ShortTerm, "high".to_string()).with_importance(0.9));
         // Adding third should evict "low"
-        memory.add(MemoryEntry::new(MemoryType::ShortTerm, "medium".to_string()).with_importance(0.5));
+        memory.add(
+            MemoryEntry::new(MemoryType::ShortTerm, "medium".to_string()).with_importance(0.5),
+        );
         assert_eq!(memory.len(), 2);
         assert!(memory.entries.iter().any(|e| e.content == "high"));
         assert!(memory.entries.iter().any(|e| e.content == "medium"));
@@ -179,9 +191,18 @@ mod tests {
     #[test]
     fn test_memory_search() {
         let mut memory = Memory::new(10);
-        memory.add(MemoryEntry::new(MemoryType::ShortTerm, "hello world".to_string()));
-        memory.add(MemoryEntry::new(MemoryType::ShortTerm, "goodbye world".to_string()));
-        memory.add(MemoryEntry::new(MemoryType::ShortTerm, "foo bar".to_string()));
+        memory.add(MemoryEntry::new(
+            MemoryType::ShortTerm,
+            "hello world".to_string(),
+        ));
+        memory.add(MemoryEntry::new(
+            MemoryType::ShortTerm,
+            "goodbye world".to_string(),
+        ));
+        memory.add(MemoryEntry::new(
+            MemoryType::ShortTerm,
+            "foo bar".to_string(),
+        ));
 
         let results = memory.search("world");
         assert_eq!(results.len(), 2);
@@ -190,7 +211,10 @@ mod tests {
     #[test]
     fn test_memory_search_case_insensitive() {
         let mut memory = Memory::new(10);
-        memory.add(MemoryEntry::new(MemoryType::ShortTerm, "Hello World".to_string()));
+        memory.add(MemoryEntry::new(
+            MemoryType::ShortTerm,
+            "Hello World".to_string(),
+        ));
         let results = memory.search("hello");
         assert_eq!(results.len(), 1);
     }
@@ -200,7 +224,10 @@ mod tests {
         let mut memory = Memory::new(10);
         memory.add(MemoryEntry::new(MemoryType::ShortTerm, "short".to_string()));
         memory.add(MemoryEntry::new(MemoryType::LongTerm, "long".to_string()));
-        memory.add(MemoryEntry::new(MemoryType::ShortTerm, "short2".to_string()));
+        memory.add(MemoryEntry::new(
+            MemoryType::ShortTerm,
+            "short2".to_string(),
+        ));
 
         let short = memory.by_type(&MemoryType::ShortTerm);
         assert_eq!(short.len(), 2);

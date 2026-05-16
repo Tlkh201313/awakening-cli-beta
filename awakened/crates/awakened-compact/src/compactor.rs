@@ -96,8 +96,10 @@ impl ContextCompactor {
         let keep_recent = self.config.keep_recent.min(total);
         let split_point = total.saturating_sub(keep_recent);
 
-        let system_messages: Vec<&CompactMessage> =
-            messages.iter().filter(|m| m.role == "system" && !m.is_summary).collect();
+        let system_messages: Vec<&CompactMessage> = messages
+            .iter()
+            .filter(|m| m.role == "system" && !m.is_summary)
+            .collect();
 
         let older_messages: Vec<&CompactMessage> = messages[..split_point]
             .iter()

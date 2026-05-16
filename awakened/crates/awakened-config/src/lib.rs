@@ -1,7 +1,7 @@
 pub mod config;
 pub mod loader;
 
-pub use config::{AppConfig, ServerConfig, TuiConfig, AgentConfig};
+pub use config::{AgentConfig, AppConfig, ServerConfig, TuiConfig};
 pub use loader::ConfigLoader;
 
 use anyhow::Result;

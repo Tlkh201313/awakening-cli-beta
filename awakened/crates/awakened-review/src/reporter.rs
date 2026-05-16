@@ -11,10 +11,7 @@ impl ReviewReporter {
         output.push_str(&format!("# Code Review Report\n\n"));
         output.push_str(&format!("**ID:** `{}`\n", review.id));
         output.push_str(&format!("**Target:** {}\n", review.target));
-        output.push_str(&format!(
-            "**Type:** {:?}\n",
-            review.review_type
-        ));
+        output.push_str(&format!("**Type:** {:?}\n", review.review_type));
         output.push_str(&format!("**Score:** {:.1}/10\n", review.score));
         output.push('\n');
 
@@ -129,10 +126,7 @@ fn format_finding(index: usize, finding: &Finding) -> String {
         format!("{:?}", finding.severity).to_uppercase()
     ));
 
-    output.push_str(&format!(
-        "- **Category:** {}\n",
-        finding.category
-    ));
+    output.push_str(&format!("- **Category:** {}\n", finding.category));
     output.push_str(&format!("- **File:** `{}`", finding.file));
     if let Some(line) = finding.line {
         output.push_str(&format!(":{}", line));
@@ -156,9 +150,14 @@ mod tests {
     fn sample_review() -> CodeReview {
         let mut review = CodeReview::new("src/main.rs", ReviewType::Security);
         review.add_finding(
-            Finding::new(Severity::Critical, "hardcoded-secret", "src/main.rs", "Hardcoded API key")
-                .with_line(10)
-                .with_suggestion("Use env vars"),
+            Finding::new(
+                Severity::Critical,
+                "hardcoded-secret",
+                "src/main.rs",
+                "Hardcoded API key",
+            )
+            .with_line(10)
+            .with_suggestion("Use env vars"),
         );
         review.add_finding(
             Finding::new(Severity::Low, "style", "src/main.rs", "Missing semicolon")
@@ -209,7 +208,12 @@ mod tests {
     fn test_format_summary_multiple_reviews() {
         let r1 = sample_review();
         let mut r2 = CodeReview::new("src/lib.rs", ReviewType::General);
-        r2.add_finding(Finding::new(Severity::Medium, "perf", "src/lib.rs", "Slow loop"));
+        r2.add_finding(Finding::new(
+            Severity::Medium,
+            "perf",
+            "src/lib.rs",
+            "Slow loop",
+        ));
         let reviews = vec![r1, r2];
         let output = ReviewReporter::format_summary(&reviews);
         assert!(output.contains("# Review Summary"));

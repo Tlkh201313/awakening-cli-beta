@@ -137,7 +137,11 @@ impl Tool for WebSearchTool {
     async fn execute(&self, params: HashMap<String, Value>) -> Result<ToolResult> {
         let query = match params.get("query").and_then(|v| v.as_str()) {
             Some(q) if !q.is_empty() => q.to_string(),
-            _ => return Ok(ToolResult::error("Missing or empty required parameter: query")),
+            _ => {
+                return Ok(ToolResult::error(
+                    "Missing or empty required parameter: query",
+                ))
+            }
         };
 
         let max_results = params
@@ -188,9 +192,7 @@ impl Tool for WebSearchTool {
 fn extract_domain(url: &str) -> Option<String> {
     // Simple domain extraction: find :// then take until / or : or end
     let after_protocol = url.find("://").map(|i| &url[i + 3..]).unwrap_or(url);
-    let domain_end = after_protocol
-        .find('/')
-        .unwrap_or(after_protocol.len());
+    let domain_end = after_protocol.find('/').unwrap_or(after_protocol.len());
     let host = &after_protocol[..domain_end];
     // Remove port if present
     let domain = host.split(':').next().unwrap_or(host);
@@ -238,7 +240,9 @@ fn parse_duckduckgo_results(html: &str) -> Vec<SearchResult> {
 
                         // Find the snippet
                         let mut snippet = String::new();
-                        if let Some(snip_marker) = html[abs_title + title_end..].find("class=\"result__snippet\"") {
+                        if let Some(snip_marker) =
+                            html[abs_title + title_end..].find("class=\"result__snippet\"")
+                        {
                             let abs_snip = abs_title + title_end + snip_marker;
                             if let Some(snip_start) = html[abs_snip..].find('>') {
                                 let abs_snip_text = abs_snip + snip_start + 1;
@@ -248,10 +252,8 @@ fn parse_duckduckgo_results(html: &str) -> Vec<SearchResult> {
                                     )
                                     .to_string();
                                     // Clean up whitespace
-                                    snippet = snippet
-                                        .split_whitespace()
-                                        .collect::<Vec<_>>()
-                                        .join(" ");
+                                    snippet =
+                                        snippet.split_whitespace().collect::<Vec<_>>().join(" ");
                                 }
                             }
                         }
@@ -287,20 +289,12 @@ fn extract_ddg_url(raw: &str) -> String {
             // URL decode
             let decoded = urlencoding::decode(after).unwrap_or_default();
             // Take until & or end
-            return decoded
-                .split('&')
-                .next()
-                .unwrap_or(&decoded)
-                .to_string();
+            return decoded.split('&').next().unwrap_or(&decoded).to_string();
         }
         if let Some(idx) = raw.find("uddg%3D") {
             let after = &raw[idx + 7..];
             let decoded = urlencoding::decode(after).unwrap_or_default();
-            return decoded
-                .split('&')
-                .next()
-                .unwrap_or(&decoded)
-                .to_string();
+            return decoded.split('&').next().unwrap_or(&decoded).to_string();
         }
     }
     raw.to_string()

@@ -94,7 +94,10 @@ mod tests {
         assert_eq!(session.state, SessionState::Completed);
 
         session.error("something broke".to_string());
-        assert_eq!(session.state, SessionState::Error("something broke".to_string()));
+        assert_eq!(
+            session.state,
+            SessionState::Error("something broke".to_string())
+        );
     }
 
     #[test]

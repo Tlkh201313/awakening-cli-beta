@@ -12,6 +12,9 @@ thiserror.workspace = true
 uuid.workspace = true
 async-channel.workspace = true
 chrono.workspace = true
+awakened-tools = { path = "../awakened-tools" }
+async-trait.workspace = true
+anyhow.workspace = true
 
 [features]
 default = []

@@ -65,9 +65,7 @@ impl AutoMemoryEntry {
 
     pub fn is_stale(&self, days: u32) -> bool {
         let threshold = chrono::Duration::days(days as i64);
-        Utc::now()
-            .signed_duration_since(self.last_accessed)
-            > threshold
+        Utc::now().signed_duration_since(self.last_accessed) > threshold
     }
 }
 

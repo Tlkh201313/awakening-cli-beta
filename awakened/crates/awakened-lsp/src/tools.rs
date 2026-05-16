@@ -42,22 +42,26 @@ impl Tool for LspDiagnosticsTool {
                 let errors = self.diagnostics.get_errors_only(f);
                 let warnings = self.diagnostics.get_warnings_only(f);
 
-                Ok(ToolResult::success(serde_json::to_string_pretty(&diags).unwrap_or_default())
-                    .with_metadata(json!({
-                        "file": f,
-                        "total": diags.len(),
-                        "errors": errors.len(),
-                        "warnings": warnings.len(),
-                    })))
+                Ok(
+                    ToolResult::success(serde_json::to_string_pretty(&diags).unwrap_or_default())
+                        .with_metadata(json!({
+                            "file": f,
+                            "total": diags.len(),
+                            "errors": errors.len(),
+                            "warnings": warnings.len(),
+                        })),
+                )
             }
             None => {
                 let all = self.diagnostics.get_all_diagnostics();
                 let total: usize = all.values().map(|v| v.len()).sum();
-                Ok(ToolResult::success(serde_json::to_string_pretty(&all).unwrap_or_default())
-                    .with_metadata(json!({
-                        "files": all.len(),
-                        "total": total,
-                    })))
+                Ok(
+                    ToolResult::success(serde_json::to_string_pretty(&all).unwrap_or_default())
+                        .with_metadata(json!({
+                            "files": all.len(),
+                            "total": total,
+                        })),
+                )
             }
         }
     }
@@ -112,17 +116,19 @@ impl Tool for LspGoToDefTool {
         let line = params
             .get("line")
             .and_then(|v| v.as_u64())
-            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: line"))? as u32;
+            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: line"))?
+            as u32;
         let column = params
             .get("column")
             .and_then(|v| v.as_u64())
-            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: column"))? as u32;
+            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: column"))?
+            as u32;
 
         let locations = self.navigation.go_to_definition(file, line, column)?;
-        Ok(ToolResult::success(
-            serde_json::to_string_pretty(&locations).unwrap_or_default(),
+        Ok(
+            ToolResult::success(serde_json::to_string_pretty(&locations).unwrap_or_default())
+                .with_metadata(json!({ "count": locations.len() })),
         )
-        .with_metadata(json!({ "count": locations.len() })))
     }
 }
 
@@ -175,17 +181,19 @@ impl Tool for LspFindRefsTool {
         let line = params
             .get("line")
             .and_then(|v| v.as_u64())
-            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: line"))? as u32;
+            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: line"))?
+            as u32;
         let column = params
             .get("column")
             .and_then(|v| v.as_u64())
-            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: column"))? as u32;
+            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: column"))?
+            as u32;
 
         let locations = self.navigation.find_references(file, line, column)?;
-        Ok(ToolResult::success(
-            serde_json::to_string_pretty(&locations).unwrap_or_default(),
+        Ok(
+            ToolResult::success(serde_json::to_string_pretty(&locations).unwrap_or_default())
+                .with_metadata(json!({ "count": locations.len() })),
         )
-        .with_metadata(json!({ "count": locations.len() })))
     }
 }
 
@@ -238,17 +246,19 @@ impl Tool for LspCallHierarchyTool {
         let line = params
             .get("line")
             .and_then(|v| v.as_u64())
-            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: line"))? as u32;
+            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: line"))?
+            as u32;
         let column = params
             .get("column")
             .and_then(|v| v.as_u64())
-            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: column"))? as u32;
+            .ok_or_else(|| anyhow::anyhow!("Missing required parameter: column"))?
+            as u32;
 
         let items = self.navigation.get_call_hierarchy(file, line, column)?;
-        Ok(ToolResult::success(
-            serde_json::to_string_pretty(&items).unwrap_or_default(),
+        Ok(
+            ToolResult::success(serde_json::to_string_pretty(&items).unwrap_or_default())
+                .with_metadata(json!({ "count": items.len() })),
         )
-        .with_metadata(json!({ "count": items.len() })))
     }
 }
 
@@ -440,6 +450,8 @@ mod tests {
         }
         .description()
         .is_empty());
-        assert!(!LspCallHierarchyTool { navigation: nav }.description().is_empty());
+        assert!(!LspCallHierarchyTool { navigation: nav }
+            .description()
+            .is_empty());
     }
 }

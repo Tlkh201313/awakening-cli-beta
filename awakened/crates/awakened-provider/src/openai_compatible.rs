@@ -19,7 +19,12 @@ pub struct OpenAiCompatibleProvider {
 }
 
 impl OpenAiCompatibleProvider {
-    pub fn new(name: impl Into<String>, base_url: impl Into<String>, api_key: Option<String>, default_model: impl Into<String>) -> Self {
+    pub fn new(
+        name: impl Into<String>,
+        base_url: impl Into<String>,
+        api_key: Option<String>,
+        default_model: impl Into<String>,
+    ) -> Self {
         Self {
             client: Client::new(),
             base_url: base_url.into(),

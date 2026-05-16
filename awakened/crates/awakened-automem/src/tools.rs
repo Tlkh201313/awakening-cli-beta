@@ -75,11 +75,7 @@ impl ListMemoryTool {
                     None => Vec::new(),
                 }
             }
-            None => store
-                .entries
-                .iter()
-                .map(MemoryEntryOutput::from)
-                .collect(),
+            None => store.entries.iter().map(MemoryEntryOutput::from).collect(),
         }
     }
 
@@ -90,9 +86,7 @@ impl ListMemoryTool {
             "pattern" => Some(Category::Pattern),
             "preference" => Some(Category::Preference),
             "architecture" => Some(Category::Architecture),
-            "errorsolution" | "error_solution" | "error solution" => {
-                Some(Category::ErrorSolution)
-            }
+            "errorsolution" | "error_solution" | "error solution" => Some(Category::ErrorSolution),
             _ => None,
         }
     }
@@ -152,9 +146,12 @@ mod tests {
         let mut store = make_store();
         add_test_entries(&mut store);
 
-        let results = SearchMemoryTool::execute(&store, SearchMemoryInput {
-            query: "cargo".into(),
-        });
+        let results = SearchMemoryTool::execute(
+            &store,
+            SearchMemoryInput {
+                query: "cargo".into(),
+            },
+        );
         assert_eq!(results.len(), 1);
         assert!(results[0].content.contains("cargo"));
     }
@@ -162,9 +159,12 @@ mod tests {
     #[test]
     fn test_search_memory_tool_no_results() {
         let store = make_store();
-        let results = SearchMemoryTool::execute(&store, SearchMemoryInput {
-            query: "nonexistent".into(),
-        });
+        let results = SearchMemoryTool::execute(
+            &store,
+            SearchMemoryInput {
+                query: "nonexistent".into(),
+            },
+        );
         assert!(results.is_empty());
     }
 
@@ -182,9 +182,12 @@ mod tests {
         let mut store = make_store();
         add_test_entries(&mut store);
 
-        let results = ListMemoryTool::execute(&store, ListMemoryInput {
-            category: Some("BuildCommand".into()),
-        });
+        let results = ListMemoryTool::execute(
+            &store,
+            ListMemoryInput {
+                category: Some("BuildCommand".into()),
+            },
+        );
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].category, "Build Command");
     }
@@ -194,9 +197,12 @@ mod tests {
         let mut store = make_store();
         add_test_entries(&mut store);
 
-        let results = ListMemoryTool::execute(&store, ListMemoryInput {
-            category: Some("error_solution".into()),
-        });
+        let results = ListMemoryTool::execute(
+            &store,
+            ListMemoryInput {
+                category: Some("error_solution".into()),
+            },
+        );
         assert!(results.is_empty());
     }
 
@@ -205,9 +211,12 @@ mod tests {
         let mut store = make_store();
         add_test_entries(&mut store);
 
-        let results = ListMemoryTool::execute(&store, ListMemoryInput {
-            category: Some("invalid".into()),
-        });
+        let results = ListMemoryTool::execute(
+            &store,
+            ListMemoryInput {
+                category: Some("invalid".into()),
+            },
+        );
         assert!(results.is_empty());
     }
 
@@ -227,9 +236,8 @@ mod tests {
         let mut store = make_store();
         add_test_entries(&mut store);
 
-        let removed = ForgetMemoryTool::execute(&mut store, ForgetMemoryInput {
-            id: Uuid::new_v4(),
-        });
+        let removed =
+            ForgetMemoryTool::execute(&mut store, ForgetMemoryInput { id: Uuid::new_v4() });
         assert!(!removed);
         assert_eq!(store.entries.len(), 3);
     }
@@ -240,7 +248,12 @@ mod tests {
         let mut stale = AutoMemoryEntry::new("old".into(), Category::Pattern, "s".into(), 0.5);
         stale.last_accessed = chrono::Utc::now() - chrono::Duration::days(60);
         store.add(stale);
-        store.add(AutoMemoryEntry::new("new".into(), Category::Pattern, "s".into(), 0.5));
+        store.add(AutoMemoryEntry::new(
+            "new".into(),
+            Category::Pattern,
+            "s".into(),
+            0.5,
+        ));
 
         let removed = ClearStaleMemoryTool::execute(&mut store, ClearStaleMemoryInput { days: 30 });
         assert_eq!(removed, 1);
@@ -249,12 +262,7 @@ mod tests {
 
     #[test]
     fn test_memory_entry_output_conversion() {
-        let entry = AutoMemoryEntry::new(
-            "test".into(),
-            Category::BuildCommand,
-            "src".into(),
-            0.9,
-        );
+        let entry = AutoMemoryEntry::new("test".into(), Category::BuildCommand, "src".into(), 0.9);
         let output = MemoryEntryOutput::from(&entry);
         assert_eq!(output.content, "test");
         assert_eq!(output.category, "Build Command");

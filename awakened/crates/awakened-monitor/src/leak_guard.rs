@@ -34,7 +34,10 @@ pub struct LeakGuard {
 
 impl LeakGuard {
     pub fn new(max_memory_mb: f64) -> Self {
-        debug!("LeakGuard initialized with max memory: {:.1}MB", max_memory_mb);
+        debug!(
+            "LeakGuard initialized with max memory: {:.1}MB",
+            max_memory_mb
+        );
         LeakGuard {
             baseline_memory_mb: 0.0,
             max_memory_mb,
@@ -86,7 +89,8 @@ impl LeakGuard {
             return LeakStatus::Critical {
                 current_mb: current_memory_mb,
                 max_mb: self.max_memory_mb,
-                action: "Immediate memory cleanup required. Consider restarting the process.".to_string(),
+                action: "Immediate memory cleanup required. Consider restarting the process."
+                    .to_string(),
             };
         }
 
@@ -98,7 +102,8 @@ impl LeakGuard {
             return LeakStatus::Warning {
                 current_mb: current_memory_mb,
                 growth_rate: self.growth_rate_mb_per_hour,
-                action: "Memory growth detected. Monitor closely and investigate potential leaks.".to_string(),
+                action: "Memory growth detected. Monitor closely and investigate potential leaks."
+                    .to_string(),
             };
         }
 

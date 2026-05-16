@@ -86,11 +86,9 @@ impl TaskManager {
             .stderr(stderr_file)
             .kill_on_drop(true);
 
-        let child = cmd.spawn().map_err(|e| {
-            TaskError::SpawnFailed {
-                command: command.clone(),
-                reason: e.to_string(),
-            }
+        let child = cmd.spawn().map_err(|e| TaskError::SpawnFailed {
+            command: command.clone(),
+            reason: e.to_string(),
         })?;
 
         // Store task and process handle
@@ -124,11 +122,7 @@ impl TaskManager {
     /// Returns only running tasks.
     pub async fn list_running(&self) -> Vec<BackgroundTask> {
         let tasks = self.tasks.lock().await;
-        tasks
-            .values()
-            .filter(|t| t.is_running())
-            .cloned()
-            .collect()
+        tasks.values().filter(|t| t.is_running()).cloned().collect()
     }
 
     /// Cancels a running task by killing its process.
@@ -382,7 +376,11 @@ mod tests {
     async fn get_output() {
         let (mgr, _tmp) = make_manager().await;
         let id = mgr
-            .spawn("output test".to_string(), "echo hello world".to_string(), None)
+            .spawn(
+                "output test".to_string(),
+                "echo hello world".to_string(),
+                None,
+            )
             .await
             .unwrap();
 

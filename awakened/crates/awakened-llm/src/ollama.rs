@@ -91,10 +91,7 @@ impl Provider for OllamaProvider {
         });
 
         Ok(ChatResponse {
-            id: json["created_at"]
-                .as_str()
-                .unwrap_or("")
-                .to_string(),
+            id: json["created_at"].as_str().unwrap_or("").to_string(),
             model: json["model"].as_str().unwrap_or("").to_string(),
             content,
             usage,

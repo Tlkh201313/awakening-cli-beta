@@ -55,18 +55,15 @@ impl SkillRegistry {
     }
 
     /// Execute a skill
-    pub async fn execute(
-        &self,
-        name: &str,
-        ctx: &SkillContext,
-    ) -> Result<SkillResult> {
+    pub async fn execute(&self, name: &str, ctx: &SkillContext) -> Result<SkillResult> {
         let skill = self
             .skills
             .get(name)
             .ok_or_else(|| SkillError::NotFound(name.to_string()))?;
 
         tracing::debug!("Executing skill: {}", name);
-        skill.execute(ctx)
+        skill
+            .execute(ctx)
             .await
             .with_context(|| format!("Skill execution failed: {}", name))
     }

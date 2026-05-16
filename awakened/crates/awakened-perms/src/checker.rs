@@ -170,13 +170,7 @@ impl PermissionChecker {
     fn is_dangerous_tool(tool_name: &str) -> bool {
         matches!(
             tool_name,
-            "Bash"
-                | "Shell"
-                | "DeleteFile"
-                | "Write"
-                | "MultiEdit"
-                | "WebFetch"
-                | "Browser"
+            "Bash" | "Shell" | "DeleteFile" | "Write" | "MultiEdit" | "WebFetch" | "Browser"
         )
     }
 }
@@ -208,7 +202,12 @@ mod tests {
 
         // Deny rule matches
         assert_eq!(
-            checker.check("Bash", Some("/dangerous/script.sh"), None, PermissionMode::Default),
+            checker.check(
+                "Bash",
+                Some("/dangerous/script.sh"),
+                None,
+                PermissionMode::Default
+            ),
             PermissionResult::Deny
         );
     }
@@ -323,11 +322,7 @@ mod tests {
     #[test]
     fn test_with_rules_constructor() {
         let allow = vec![make_rule(PermissionAction::Allow, "Edit", None)];
-        let deny = vec![make_rule(
-            PermissionAction::Deny,
-            "Bash",
-            Some("rm -rf *"),
-        )];
+        let deny = vec![make_rule(PermissionAction::Deny, "Bash", Some("rm -rf *"))];
         let checker = PermissionChecker::with_rules(allow, deny);
 
         assert_eq!(checker.allow_rules().len(), 1);

@@ -161,7 +161,8 @@ mod tests {
         let _rx1 = bus.register(agent1);
         let rx2 = bus.register(agent2);
 
-        bus.send_direct(agent1, agent2, "hello".to_string()).unwrap();
+        bus.send_direct(agent1, agent2, "hello".to_string())
+            .unwrap();
 
         let msg = rx2.try_recv().unwrap();
         match msg {
@@ -181,7 +182,9 @@ mod tests {
         bus.register(agent1);
         bus.unregister(agent1);
         let agent2 = Uuid::parse_str("00000000-0000-0000-0000-000000000002").unwrap();
-        assert!(bus.send_direct(agent1, agent2, "hello".to_string()).is_err());
+        assert!(bus
+            .send_direct(agent1, agent2, "hello".to_string())
+            .is_err());
     }
 
     #[test]
@@ -196,7 +199,8 @@ mod tests {
         let rx3 = bus.register(agent3);
 
         let agents = vec![agent1, agent2, agent3];
-        bus.broadcast_repo(agent1, &agents, "repo update".to_string()).unwrap();
+        bus.broadcast_repo(agent1, &agents, "repo update".to_string())
+            .unwrap();
 
         // Sender (agent1) should not receive its own broadcast
         assert!(rx1.try_recv().is_err());
@@ -229,7 +233,8 @@ mod tests {
         let rx1 = bus.register(agent1);
         let rx2 = bus.register(agent2);
 
-        bus.broadcast_global(agent1, "global msg".to_string()).unwrap();
+        bus.broadcast_global(agent1, "global msg".to_string())
+            .unwrap();
 
         // Sender should not receive
         assert!(rx1.try_recv().is_err());
@@ -286,6 +291,8 @@ mod tests {
 
         bus.register(agent1);
         // agent2 not registered
-        assert!(bus.send_direct(agent1, agent2, "hello".to_string()).is_err());
+        assert!(bus
+            .send_direct(agent1, agent2, "hello".to_string())
+            .is_err());
     }
 }

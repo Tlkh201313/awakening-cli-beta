@@ -22,7 +22,11 @@ impl AgentManager {
     /// Register an agent
     pub fn register(&mut self, agent: Box<dyn Agent>) -> Uuid {
         let id = Uuid::new_v4();
-        tracing::info!("Registering agent: {} (type: {})", agent.name(), agent.agent_type());
+        tracing::info!(
+            "Registering agent: {} (type: {})",
+            agent.name(),
+            agent.agent_type()
+        );
         self.agents.insert(id, agent);
         id
     }

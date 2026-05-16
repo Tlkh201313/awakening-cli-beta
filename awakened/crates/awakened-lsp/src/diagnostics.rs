@@ -176,7 +176,9 @@ mod tests {
 
         let errors = tracker.get_errors_only("file:///test.rs");
         assert_eq!(errors.len(), 2);
-        assert!(errors.iter().all(|d| d.severity == DiagnosticSeverityKind::Error));
+        assert!(errors
+            .iter()
+            .all(|d| d.severity == DiagnosticSeverityKind::Error));
     }
 
     #[test]
@@ -194,7 +196,9 @@ mod tests {
 
         let warnings = tracker.get_warnings_only("file:///test.rs");
         assert_eq!(warnings.len(), 2);
-        assert!(warnings.iter().all(|d| d.severity == DiagnosticSeverityKind::Warning));
+        assert!(warnings
+            .iter()
+            .all(|d| d.severity == DiagnosticSeverityKind::Warning));
     }
 
     #[test]

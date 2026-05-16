@@ -110,8 +110,7 @@ impl SafetyLimits {
             debug!("Safety check: all limits OK");
             SafetyStatus::Safe
         } else if warnings.iter().any(|w| {
-            w.contains("below minimum")
-                || (snapshot.gpu_percent.is_some_and(|g| g > 95.0))
+            w.contains("below minimum") || (snapshot.gpu_percent.is_some_and(|g| g > 95.0))
         }) {
             let reason = warnings.join("; ");
             debug!("Safety check CRITICAL: {}", reason);
@@ -120,10 +119,7 @@ impl SafetyLimits {
                 retry_after_secs: 30,
             }
         } else {
-            debug!(
-                "Safety check WARNING: {}",
-                warnings.join("; ")
-            );
+            debug!("Safety check WARNING: {}", warnings.join("; "));
             SafetyStatus::Warning {
                 cpu_percent: cpu_warning,
                 memory_percent: memory_warning,
@@ -166,7 +162,10 @@ mod tests {
             gpu_memory_total_gb: None,
             awakened_process_memory_mb: 100.0,
         };
-        assert!(matches!(limits.check(&snapshot), SafetyStatus::Warning { .. }));
+        assert!(matches!(
+            limits.check(&snapshot),
+            SafetyStatus::Warning { .. }
+        ));
     }
 
     #[test]
@@ -182,7 +181,10 @@ mod tests {
             gpu_memory_total_gb: None,
             awakened_process_memory_mb: 100.0,
         };
-        assert!(matches!(limits.check(&snapshot), SafetyStatus::Warning { .. }));
+        assert!(matches!(
+            limits.check(&snapshot),
+            SafetyStatus::Warning { .. }
+        ));
     }
 
     #[test]
@@ -198,7 +200,10 @@ mod tests {
             gpu_memory_total_gb: None,
             awakened_process_memory_mb: 100.0,
         };
-        assert!(matches!(limits.check(&snapshot), SafetyStatus::Critical { .. }));
+        assert!(matches!(
+            limits.check(&snapshot),
+            SafetyStatus::Critical { .. }
+        ));
     }
 
     #[test]
@@ -214,7 +219,10 @@ mod tests {
             gpu_memory_total_gb: None,
             awakened_process_memory_mb: 100.0,
         };
-        assert!(matches!(limits.check(&snapshot), SafetyStatus::Critical { .. }));
+        assert!(matches!(
+            limits.check(&snapshot),
+            SafetyStatus::Critical { .. }
+        ));
     }
 
     #[test]
@@ -234,7 +242,10 @@ mod tests {
             gpu_memory_total_gb: None,
             awakened_process_memory_mb: 100.0,
         };
-        assert!(matches!(limits.check(&snapshot), SafetyStatus::Warning { .. }));
+        assert!(matches!(
+            limits.check(&snapshot),
+            SafetyStatus::Warning { .. }
+        ));
     }
 
     #[test]
@@ -253,7 +264,10 @@ mod tests {
             gpu_memory_total_gb: None,
             awakened_process_memory_mb: 100.0,
         };
-        assert!(matches!(limits.check(&snapshot), SafetyStatus::Critical { .. }));
+        assert!(matches!(
+            limits.check(&snapshot),
+            SafetyStatus::Critical { .. }
+        ));
     }
 
     #[test]
@@ -269,6 +283,9 @@ mod tests {
             gpu_memory_total_gb: Some(12.0),
             awakened_process_memory_mb: 100.0,
         };
-        assert!(matches!(limits.check(&snapshot), SafetyStatus::Critical { .. }));
+        assert!(matches!(
+            limits.check(&snapshot),
+            SafetyStatus::Critical { .. }
+        ));
     }
 }

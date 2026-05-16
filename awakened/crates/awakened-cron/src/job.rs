@@ -27,12 +27,7 @@ pub struct ScheduledJob {
 }
 
 impl ScheduledJob {
-    pub fn new(
-        name: String,
-        prompt: String,
-        schedule: Schedule,
-        max_runs: Option<u32>,
-    ) -> Self {
+    pub fn new(name: String, prompt: String, schedule: Schedule, max_runs: Option<u32>) -> Self {
         let now = Local::now();
         let next_run = schedule.next_run(None);
         Self {

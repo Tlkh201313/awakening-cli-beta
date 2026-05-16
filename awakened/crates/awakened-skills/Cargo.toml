@@ -8,7 +8,6 @@ license.workspace = true
 description = "Skill system for AWAKENED agents"
 
 [dependencies]
-awakened-core = { path = "../awakened-core" }
 awakened-tools = { path = "../awakened-tools" }
 
 tokio.workspace = true

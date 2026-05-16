@@ -394,10 +394,7 @@ mod tests {
         let mut params = HashMap::new();
         params.insert("name".to_string(), serde_json::json!("test"));
         params.insert("role".to_string(), serde_json::json!("InvalidRole"));
-        params.insert(
-            "system_prompt".to_string(),
-            serde_json::json!("test"),
-        );
+        params.insert("system_prompt".to_string(), serde_json::json!("test"));
 
         let result = tool.execute(params).await.unwrap();
         assert!(!result.success);

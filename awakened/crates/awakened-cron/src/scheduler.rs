@@ -149,9 +149,8 @@ impl JobScheduler {
         let json = serde_json::to_string_pretty(&persisted)
             .map_err(|e| CronError::SaveFailed(format!("Serialization error: {}", e)))?;
 
-        std::fs::create_dir_all(&self.data_dir).map_err(|e| {
-            CronError::SaveFailed(format!("Cannot create data directory: {}", e))
-        })?;
+        std::fs::create_dir_all(&self.data_dir)
+            .map_err(|e| CronError::SaveFailed(format!("Cannot create data directory: {}", e)))?;
 
         let file_path = self.data_dir.join("schedules.json");
         std::fs::write(&file_path, json)
@@ -355,7 +354,12 @@ mod tests {
     async fn test_save_and_load() {
         let (scheduler, tmp) = make_scheduler();
         scheduler
-            .create("persist".into(), "prompt".into(), "0 * * * * *".into(), Some(5))
+            .create(
+                "persist".into(),
+                "prompt".into(),
+                "0 * * * * *".into(),
+                Some(5),
+            )
             .await
             .unwrap();
         scheduler.save().await.unwrap();

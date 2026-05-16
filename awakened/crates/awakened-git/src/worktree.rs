@@ -106,18 +106,14 @@ async fn create_worktree(
         ))
         .with_metadata(metadata))
     } else {
-        Ok(ToolResult::error(format!(
-            "Failed to create worktree: {}",
-            stderr
-        ))
-        .with_metadata(metadata))
+        Ok(
+            ToolResult::error(format!("Failed to create worktree: {}", stderr))
+                .with_metadata(metadata),
+        )
     }
 }
 
-async fn delete_worktree(
-    path: Option<&str>,
-    working_dir: Option<&str>,
-) -> Result<ToolResult> {
+async fn delete_worktree(path: Option<&str>, working_dir: Option<&str>) -> Result<ToolResult> {
     let path = match path {
         Some(p) => p,
         None => {
@@ -143,11 +139,12 @@ async fn delete_worktree(
     });
 
     if exit_code == 0 {
-        Ok(ToolResult::success(format!("Worktree removed at '{}'", path))
-            .with_metadata(metadata))
+        Ok(ToolResult::success(format!("Worktree removed at '{}'", path)).with_metadata(metadata))
     } else {
-        Ok(ToolResult::error(format!("Failed to remove worktree: {}", stderr))
-            .with_metadata(metadata))
+        Ok(
+            ToolResult::error(format!("Failed to remove worktree: {}", stderr))
+                .with_metadata(metadata),
+        )
     }
 }
 
@@ -254,14 +251,8 @@ mod tests {
 
     #[test]
     fn parses_list_action() {
-        assert_eq!(
-            WorktreeAction::from_str("list"),
-            Some(WorktreeAction::List)
-        );
-        assert_eq!(
-            WorktreeAction::from_str("LIST"),
-            Some(WorktreeAction::List)
-        );
+        assert_eq!(WorktreeAction::from_str("list"), Some(WorktreeAction::List));
+        assert_eq!(WorktreeAction::from_str("LIST"), Some(WorktreeAction::List));
     }
 
     #[test]

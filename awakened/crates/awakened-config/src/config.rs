@@ -136,9 +136,21 @@ impl Default for TuiConfig {
 /// Agent configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentConfig {
+    /// LLM provider to use (anthropic, openai, ollama, groq, etc.)
+    #[serde(default = "default_provider")]
+    pub provider: String,
+
+    /// API key for the selected provider (overrides env var)
+    #[serde(default)]
+    pub api_key: Option<String>,
+
     /// Default model to use
     #[serde(default = "default_model")]
     pub model: String,
+
+    /// Skills enabled for the agent
+    #[serde(default = "default_skills")]
+    pub skills: Vec<String>,
 
     /// Maximum tokens per turn
     #[serde(default = "default_max_tokens")]
@@ -157,8 +169,16 @@ pub struct AgentConfig {
     pub turn_timeout_secs: u64,
 }
 
+fn default_provider() -> String {
+    "anthropic".to_string()
+}
+
 fn default_model() -> String {
     "claude-sonnet-4-20250514".to_string()
+}
+
+fn default_skills() -> Vec<String> {
+    Vec::new()
 }
 
 fn default_max_tokens() -> u32 {
@@ -180,7 +200,10 @@ fn default_turn_timeout() -> u64 {
 impl Default for AgentConfig {
     fn default() -> Self {
         Self {
+            provider: default_provider(),
+            api_key: None,
             model: default_model(),
+            skills: default_skills(),
             max_tokens: default_max_tokens(),
             temperature: default_temperature(),
             max_concurrent_agents: default_max_agents(),
@@ -223,7 +246,10 @@ mod tests {
     #[test]
     fn test_agent_config_defaults() {
         let config = AgentConfig::default();
+        assert_eq!(config.provider, "anthropic");
+        assert!(config.api_key.is_none());
         assert_eq!(config.model, "claude-sonnet-4-20250514");
+        assert!(config.skills.is_empty());
         assert_eq!(config.max_tokens, 4096);
         assert_eq!(config.temperature, 0.7);
         assert_eq!(config.max_concurrent_agents, 10);

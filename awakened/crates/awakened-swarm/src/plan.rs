@@ -114,7 +114,9 @@ impl SwarmPlan {
             .iter()
             .filter(|t| {
                 matches!(t.status, TaskStatus::Pending)
-                    && t.dependencies.iter().all(|dep| completed_ids.contains(dep.as_str()))
+                    && t.dependencies
+                        .iter()
+                        .all(|dep| completed_ids.contains(dep.as_str()))
             })
             .collect()
     }
@@ -255,7 +257,8 @@ mod tests {
             dependencies: vec!["task-1".to_string()],
             result: None,
         });
-        plan.update_task_status("task-1", TaskStatus::Completed).unwrap();
+        plan.update_task_status("task-1", TaskStatus::Completed)
+            .unwrap();
         let ready = plan.get_ready_tasks();
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].id, "task-2");
@@ -300,14 +303,17 @@ mod tests {
             dependencies: vec![],
             result: None,
         });
-        plan.update_task_status("task-1", TaskStatus::InProgress).unwrap();
+        plan.update_task_status("task-1", TaskStatus::InProgress)
+            .unwrap();
         assert!(matches!(plan.tasks[0].status, TaskStatus::InProgress));
     }
 
     #[test]
     fn test_update_task_status_nonexistent() {
         let mut plan = SwarmPlan::new("plan-1".to_string(), "swarm-1".to_string());
-        assert!(plan.update_task_status("nonexistent", TaskStatus::InProgress).is_err());
+        assert!(plan
+            .update_task_status("nonexistent", TaskStatus::InProgress)
+            .is_err());
     }
 
     #[test]
@@ -345,9 +351,11 @@ mod tests {
             dependencies: vec![],
             result: None,
         });
-        plan.update_task_status("task-1", TaskStatus::Completed).unwrap();
+        plan.update_task_status("task-1", TaskStatus::Completed)
+            .unwrap();
         assert!(matches!(plan.status, PlanStatus::Draft));
-        plan.update_task_status("task-2", TaskStatus::Completed).unwrap();
+        plan.update_task_status("task-2", TaskStatus::Completed)
+            .unwrap();
         assert!(matches!(plan.status, PlanStatus::Completed));
     }
 

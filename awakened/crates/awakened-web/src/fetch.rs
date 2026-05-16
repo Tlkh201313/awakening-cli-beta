@@ -97,21 +97,16 @@ impl WebFetchTool {
     async fn fetch_url(&self, url: &str, max_length: usize) -> Result<String, WebError> {
         debug!(url = %url, max_length = max_length, "fetching URL");
 
-        let resp = self
-            .client
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| {
-                if e.is_timeout() {
-                    WebError::Timeout
-                } else if e.is_redirect() {
-                    warn!(url = %url, "too many redirects");
-                    WebError::HttpError(e)
-                } else {
-                    WebError::HttpError(e)
-                }
-            })?;
+        let resp = self.client.get(url).send().await.map_err(|e| {
+            if e.is_timeout() {
+                WebError::Timeout
+            } else if e.is_redirect() {
+                warn!(url = %url, "too many redirects");
+                WebError::HttpError(e)
+            } else {
+                WebError::HttpError(e)
+            }
+        })?;
 
         // Check content type
         if let Some(content_type) = resp.headers().get(reqwest::header::CONTENT_TYPE) {
@@ -183,7 +178,11 @@ impl Tool for WebFetchTool {
     async fn execute(&self, params: HashMap<String, Value>) -> Result<ToolResult> {
         let url = match params.get("url").and_then(|v| v.as_str()) {
             Some(u) if !u.is_empty() => u.to_string(),
-            _ => return Ok(ToolResult::error("Missing or empty required parameter: url")),
+            _ => {
+                return Ok(ToolResult::error(
+                    "Missing or empty required parameter: url",
+                ))
+            }
         };
 
         let max_length = params
@@ -246,7 +245,9 @@ mod tests {
     #[test]
     fn test_is_content_type_allowed_text() {
         assert!(WebFetchTool::is_content_type_allowed("text/html"));
-        assert!(WebFetchTool::is_content_type_allowed("text/html; charset=utf-8"));
+        assert!(WebFetchTool::is_content_type_allowed(
+            "text/html; charset=utf-8"
+        ));
         assert!(WebFetchTool::is_content_type_allowed("text/plain"));
         assert!(WebFetchTool::is_content_type_allowed("application/json"));
         assert!(WebFetchTool::is_content_type_allowed("text/markdown"));
@@ -259,12 +260,16 @@ mod tests {
         assert!(!WebFetchTool::is_content_type_allowed("image/jpeg"));
         assert!(!WebFetchTool::is_content_type_allowed("audio/mpeg"));
         assert!(!WebFetchTool::is_content_type_allowed("video/mp4"));
-        assert!(!WebFetchTool::is_content_type_allowed("application/octet-stream"));
+        assert!(!WebFetchTool::is_content_type_allowed(
+            "application/octet-stream"
+        ));
         assert!(!WebFetchTool::is_content_type_allowed("application/pdf"));
         assert!(!WebFetchTool::is_content_type_allowed("application/zip"));
         assert!(!WebFetchTool::is_content_type_allowed("application/gzip"));
         assert!(!WebFetchTool::is_content_type_allowed("font/woff2"));
-        assert!(!WebFetchTool::is_content_type_allowed("application/x-executable"));
+        assert!(!WebFetchTool::is_content_type_allowed(
+            "application/x-executable"
+        ));
     }
 
     #[test]

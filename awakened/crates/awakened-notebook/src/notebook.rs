@@ -1,8 +1,8 @@
-use std::path::Path;
-use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
 use super::cell::Cell;
 use super::error::NotebookError;
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Notebook {
@@ -36,14 +36,13 @@ impl Notebook {
         if !path.exists() {
             return Err(NotebookError::FileNotFound(path.display().to_string()).into());
         }
-        let content = std::fs::read_to_string(path)
-            .context("Failed to read notebook file")?;
+        let content = std::fs::read_to_string(path).context("Failed to read notebook file")?;
         Self::parse(&content)
     }
 
     pub fn parse(content: &str) -> Result<Self> {
-        let parsed: NbFormat = serde_json::from_str(content)
-            .map_err(|e| NotebookError::ParseError(e.to_string()))?;
+        let parsed: NbFormat =
+            serde_json::from_str(content).map_err(|e| NotebookError::ParseError(e.to_string()))?;
 
         let cells = parsed.cells.unwrap_or_default();
         let metadata = parsed.metadata.unwrap_or_default();
@@ -63,13 +62,19 @@ impl Notebook {
         let nb = NbFormat {
             nbformat,
             nbformat_minor,
-            cells: if self.cells.is_empty() { None } else { Some(self.cells.clone()) },
-            metadata: if self.metadata.is_null() { None } else { Some(self.metadata.clone()) },
+            cells: if self.cells.is_empty() {
+                None
+            } else {
+                Some(self.cells.clone())
+            },
+            metadata: if self.metadata.is_null() {
+                None
+            } else {
+                Some(self.metadata.clone())
+            },
         };
-        let content = serde_json::to_string_pretty(&nb)
-            .context("Failed to serialize notebook")?;
-        std::fs::write(path, content)
-            .context("Failed to write notebook file")?;
+        let content = serde_json::to_string_pretty(&nb).context("Failed to serialize notebook")?;
+        std::fs::write(path, content).context("Failed to write notebook file")?;
         Ok(())
     }
 
@@ -108,8 +113,8 @@ impl Notebook {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::cell::CellType;
+    use super::*;
     use tempfile::NamedTempFile;
 
     #[test]

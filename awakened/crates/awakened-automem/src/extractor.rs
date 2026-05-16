@@ -20,18 +20,11 @@ impl MemoryExtractor {
         entries.extend(self.extract_patterns(response));
         entries.extend(self.extract_preferences(prompt));
 
-        debug!(
-            "Extracted {} memory entries from turn",
-            entries.len()
-        );
+        debug!("Extracted {} memory entries from turn", entries.len());
         entries
     }
 
-    pub fn extract_from_tool_result(
-        &self,
-        tool_name: &str,
-        result: &str,
-    ) -> Vec<AutoMemoryEntry> {
+    pub fn extract_from_tool_result(&self, tool_name: &str, result: &str) -> Vec<AutoMemoryEntry> {
         let mut entries = Vec::new();
 
         match tool_name {
@@ -267,7 +260,8 @@ mod tests {
     #[test]
     fn test_extract_build_command_cargo() {
         let extractor = MemoryExtractor::new();
-        let entries = extractor.extract_build_commands("Running: cargo build --release --features full\nDone");
+        let entries = extractor
+            .extract_build_commands("Running: cargo build --release --features full\nDone");
         assert!(!entries.is_empty());
         assert!(entries.iter().any(|e| e.category == Category::BuildCommand));
         assert!(entries.iter().any(|e| e.content.contains("cargo build")));
@@ -284,10 +278,13 @@ mod tests {
     #[test]
     fn test_extract_error_solution() {
         let extractor = MemoryExtractor::new();
-        let response = "Error: cannot find module 'foo' in scope. Add it to Cargo.toml dependencies.";
+        let response =
+            "Error: cannot find module 'foo' in scope. Add it to Cargo.toml dependencies.";
         let entries = extractor.extract_error_solutions("", response);
         assert!(!entries.is_empty());
-        assert!(entries.iter().any(|e| e.category == Category::ErrorSolution));
+        assert!(entries
+            .iter()
+            .any(|e| e.category == Category::ErrorSolution));
     }
 
     #[test]
@@ -338,7 +335,9 @@ mod tests {
         let extractor = MemoryExtractor::new();
         let result = "test test_foo ... FAILED\nassertion failed: left == right";
         let entries = extractor.extract_from_tool_result("test_runner", result);
-        assert!(entries.iter().any(|e| e.category == Category::ErrorSolution));
+        assert!(entries
+            .iter()
+            .any(|e| e.category == Category::ErrorSolution));
     }
 
     #[test]

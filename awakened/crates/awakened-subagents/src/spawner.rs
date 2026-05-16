@@ -13,6 +13,8 @@ use uuid::Uuid;
 pub struct SubAgentSpawner {
     agents: Arc<RwLock<HashMap<Uuid, SubAgent>>>,
     max_concurrent: usize,
+    spawn_tx: tokio::sync::mpsc::UnboundedSender<Uuid>,
+    spawn_rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<Uuid>>>,
 }
 
 impl SubAgentSpawner {
@@ -21,9 +23,23 @@ impl SubAgentSpawner {
     }
 
     pub fn with_max_concurrent(max: usize) -> Self {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         Self {
             agents: Arc::new(RwLock::new(HashMap::new())),
             max_concurrent: max,
+            spawn_tx: tx,
+            spawn_rx: Arc::new(tokio::sync::Mutex::new(rx)),
+        }
+    }
+
+    /// Get the receiver for spawn events
+    pub fn take_receiver(&self) -> Option<tokio::sync::mpsc::UnboundedReceiver<Uuid>> {
+        if let Ok(mut rx) = self.spawn_rx.try_lock() {
+            // Replace with a dummy channel
+            let (_, dummy_rx) = tokio::sync::mpsc::unbounded_channel();
+            Some(std::mem::replace(&mut *rx, dummy_rx))
+        } else {
+            None
         }
     }
 
@@ -59,6 +75,10 @@ impl SubAgentSpawner {
 
         let mut agents = self.agents.write().await;
         agents.insert(id, agent);
+        drop(agents);
+
+        // Notify orchestrator
+        let _ = self.spawn_tx.send(id);
 
         Ok(id)
     }
@@ -111,11 +131,7 @@ impl SubAgentSpawner {
     }
 
     /// Send a message to a running subagent
-    pub async fn send_message(
-        &self,
-        id: Uuid,
-        message: String,
-    ) -> Result<(), SubAgentError> {
+    pub async fn send_message(&self, id: Uuid, message: String) -> Result<(), SubAgentError> {
         let mut agents = self.agents.write().await;
         let agent = agents
             .get_mut(&id)
@@ -128,10 +144,9 @@ impl SubAgentSpawner {
             )));
         }
 
-        agent.context.add_message(
-            crate::context::MessageRole::User,
-            message,
-        );
+        agent
+            .context
+            .add_message(crate::context::MessageRole::User, message);
         Ok(())
     }
 
@@ -238,13 +253,7 @@ mod tests {
     async fn test_list_returns_all_agents() {
         let spawner = SubAgentSpawner::new();
         spawner
-            .spawn(
-                "a1".to_string(),
-                AgentRole::Reader,
-                test_context(),
-                None,
-                5,
-            )
+            .spawn("a1".to_string(), AgentRole::Reader, test_context(), None, 5)
             .await
             .unwrap();
         spawner
@@ -265,23 +274,11 @@ mod tests {
     async fn test_list_by_state() {
         let spawner = SubAgentSpawner::new();
         let id1 = spawner
-            .spawn(
-                "a1".to_string(),
-                AgentRole::Reader,
-                test_context(),
-                None,
-                5,
-            )
+            .spawn("a1".to_string(), AgentRole::Reader, test_context(), None, 5)
             .await
             .unwrap();
         spawner
-            .spawn(
-                "a2".to_string(),
-                AgentRole::Reader,
-                test_context(),
-                None,
-                5,
-            )
+            .spawn("a2".to_string(), AgentRole::Reader, test_context(), None, 5)
             .await
             .unwrap();
         spawner.terminate(id1).await.unwrap();
@@ -348,10 +345,7 @@ mod tests {
             )
             .await
             .unwrap();
-        spawner
-            .send_message(id, "hello".to_string())
-            .await
-            .unwrap();
+        spawner.send_message(id, "hello".to_string()).await.unwrap();
         let agent = spawner.get(id).await.unwrap();
         assert_eq!(agent.context.conversation.len(), 1);
     }
@@ -399,33 +393,15 @@ mod tests {
     async fn test_max_concurrent_limit() {
         let spawner = SubAgentSpawner::with_max_concurrent(2);
         spawner
-            .spawn(
-                "a1".to_string(),
-                AgentRole::Reader,
-                test_context(),
-                None,
-                5,
-            )
+            .spawn("a1".to_string(), AgentRole::Reader, test_context(), None, 5)
             .await
             .unwrap();
         spawner
-            .spawn(
-                "a2".to_string(),
-                AgentRole::Reader,
-                test_context(),
-                None,
-                5,
-            )
+            .spawn("a2".to_string(), AgentRole::Reader, test_context(), None, 5)
             .await
             .unwrap();
         let result = spawner
-            .spawn(
-                "a3".to_string(),
-                AgentRole::Reader,
-                test_context(),
-                None,
-                5,
-            )
+            .spawn("a3".to_string(), AgentRole::Reader, test_context(), None, 5)
             .await;
         assert!(matches!(result, Err(SubAgentError::MaxAgentsExceeded(2))));
     }
@@ -434,25 +410,13 @@ mod tests {
     async fn test_max_concurrent_allows_completed_to_free_slot() {
         let spawner = SubAgentSpawner::with_max_concurrent(1);
         let id = spawner
-            .spawn(
-                "a1".to_string(),
-                AgentRole::Reader,
-                test_context(),
-                None,
-                5,
-            )
+            .spawn("a1".to_string(), AgentRole::Reader, test_context(), None, 5)
             .await
             .unwrap();
         spawner.terminate(id).await.unwrap();
         // Now a slot is free (only Running counts)
         let result = spawner
-            .spawn(
-                "a2".to_string(),
-                AgentRole::Reader,
-                test_context(),
-                None,
-                5,
-            )
+            .spawn("a2".to_string(), AgentRole::Reader, test_context(), None, 5)
             .await;
         assert!(result.is_ok());
     }
@@ -462,13 +426,7 @@ mod tests {
         let spawner = SubAgentSpawner::new();
         assert_eq!(spawner.running_count().await, 0);
         let id = spawner
-            .spawn(
-                "a1".to_string(),
-                AgentRole::Reader,
-                test_context(),
-                None,
-                5,
-            )
+            .spawn("a1".to_string(), AgentRole::Reader, test_context(), None, 5)
             .await
             .unwrap();
         assert_eq!(spawner.running_count().await, 1);

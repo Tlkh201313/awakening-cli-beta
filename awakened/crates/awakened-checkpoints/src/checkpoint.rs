@@ -156,10 +156,11 @@ fn compute_hash(data: &[u8]) -> String {
 
 fn scan_directory(dir: &Path, files: &mut HashMap<PathBuf, FileSnapshot>) -> Result<()> {
     if !dir.exists() {
-        return Err(
-            CheckpointError::DirectoryNotFound(format!("Directory not found: {}", dir.display()))
-                .into(),
-        );
+        return Err(CheckpointError::DirectoryNotFound(format!(
+            "Directory not found: {}",
+            dir.display()
+        ))
+        .into());
     }
 
     for entry in std::fs::read_dir(dir)? {
@@ -167,10 +168,7 @@ fn scan_directory(dir: &Path, files: &mut HashMap<PathBuf, FileSnapshot>) -> Res
         let path = entry.path();
 
         if path.is_dir() {
-            let file_name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("");
+            let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             if file_name == ".git" || file_name == "target" || file_name == "node_modules" {
                 continue;
             }
@@ -214,7 +212,10 @@ mod tests {
         assert_eq!(checkpoint.session_id, session_id);
         assert!(checkpoint.files.contains_key(Path::new("file1.txt")));
         assert!(checkpoint.files.contains_key(Path::new("file2.txt")));
-        assert!(checkpoint.files.iter().any(|(k, _)| k.to_string_lossy().contains("nested.txt")));
+        assert!(checkpoint
+            .files
+            .iter()
+            .any(|(k, _)| k.to_string_lossy().contains("nested.txt")));
     }
 
     #[test]
@@ -260,13 +261,22 @@ mod tests {
 
         let diffs = cp1.diff(&cp2);
 
-        let modified = diffs.iter().find(|d| d.path.to_string_lossy().contains("file1.txt")).unwrap();
+        let modified = diffs
+            .iter()
+            .find(|d| d.path.to_string_lossy().contains("file1.txt"))
+            .unwrap();
         assert!(matches!(modified.status, FileDiffStatus::Modified));
 
-        let deleted = diffs.iter().find(|d| d.path.to_string_lossy().contains("file2.txt")).unwrap();
+        let deleted = diffs
+            .iter()
+            .find(|d| d.path.to_string_lossy().contains("file2.txt"))
+            .unwrap();
         assert!(matches!(deleted.status, FileDiffStatus::Deleted));
 
-        let created = diffs.iter().find(|d| d.path.to_string_lossy().contains("file3.txt")).unwrap();
+        let created = diffs
+            .iter()
+            .find(|d| d.path.to_string_lossy().contains("file3.txt"))
+            .unwrap();
         assert!(matches!(created.status, FileDiffStatus::Created));
     }
 

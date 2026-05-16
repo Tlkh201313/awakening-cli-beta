@@ -293,26 +293,47 @@ mod tests {
 
     #[test]
     fn test_classify_vendor_nvidia() {
-        assert!(matches!(classify_vendor("NVIDIA GeForce RTX 4090"), GpuVendor::Nvidia));
-        assert!(matches!(classify_vendor("Geforce GTX 1080"), GpuVendor::Nvidia));
-        assert!(matches!(classify_vendor("Quadro RTX 5000"), GpuVendor::Nvidia));
+        assert!(matches!(
+            classify_vendor("NVIDIA GeForce RTX 4090"),
+            GpuVendor::Nvidia
+        ));
+        assert!(matches!(
+            classify_vendor("Geforce GTX 1080"),
+            GpuVendor::Nvidia
+        ));
+        assert!(matches!(
+            classify_vendor("Quadro RTX 5000"),
+            GpuVendor::Nvidia
+        ));
     }
 
     #[test]
     fn test_classify_vendor_amd() {
-        assert!(matches!(classify_vendor("AMD Radeon RX 7900 XTX"), GpuVendor::Amd));
-        assert!(matches!(classify_vendor("Radeon Pro W6800"), GpuVendor::Amd));
+        assert!(matches!(
+            classify_vendor("AMD Radeon RX 7900 XTX"),
+            GpuVendor::Amd
+        ));
+        assert!(matches!(
+            classify_vendor("Radeon Pro W6800"),
+            GpuVendor::Amd
+        ));
     }
 
     #[test]
     fn test_classify_vendor_intel() {
-        assert!(matches!(classify_vendor("Intel UHD Graphics 630"), GpuVendor::Intel));
+        assert!(matches!(
+            classify_vendor("Intel UHD Graphics 630"),
+            GpuVendor::Intel
+        ));
         assert!(matches!(classify_vendor("Intel Iris Xe"), GpuVendor::Intel));
     }
 
     #[test]
     fn test_classify_vendor_unknown() {
-        assert!(matches!(classify_vendor("Microsoft Basic Display Adapter"), GpuVendor::Unknown));
+        assert!(matches!(
+            classify_vendor("Microsoft Basic Display Adapter"),
+            GpuVendor::Unknown
+        ));
     }
 
     #[test]

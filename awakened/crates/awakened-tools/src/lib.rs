@@ -8,4 +8,4 @@ pub use bash_exec::BashExecTool;
 pub use file_read::FileReadTool;
 pub use file_write::FileWriteTool;
 pub use registry::ToolRegistry;
-pub use tool::{Tool, ToolError, ToolResult, ToolParam, ToolParamType};
+pub use tool::{Tool, ToolError, ToolParam, ToolParamType, ToolResult};

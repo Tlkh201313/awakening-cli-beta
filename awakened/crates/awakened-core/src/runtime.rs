@@ -1,39 +1,145 @@
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use awakened_config::{Config, SharedConfig};
 use awakened_memory::{Memory, MemoryEntry, MemoryStore, MemoryType, Session};
-use awakened_tools::ToolRegistry;
+use awakened_provider::{
+    AnthropicProvider, ChatRequest, Message, MessageRole, OpenAiCompatibleProvider, Provider,
+    ToolDefinition,
+};
+use awakened_mcp::{McpManager, McpAdapterTool, McpConfig};
+use awakened_skills::{SkillContext, SkillRegistry};
+use awakened_subagents::{
+    spawner::SubAgentSpawner,
+    tools::{
+        AgentListTool, AgentMessageTool, AgentStatusTool, AgentTerminateTool, SpawnAgentTool,
+    },
+};
+use awakened_swarm::{
+    registry::SwarmRegistry,
+    tools::{CreateSwarmTool, ListSwarmsTool},
+};
+use awakened_tools::{ToolRegistry, ToolResult};
 use uuid::Uuid;
 
 use crate::error::CoreError;
 use crate::turn::{TurnRequest, TurnResponse};
 use crate::CoreResult;
 
-/// Trait for configuration providers.
-/// TODO: Wire up Runtime to accept Arc<dyn ConfigProvider> instead of concrete Config.
-/// This would allow hot-reload via SharedConfig and test mocking.
+/// Maximum agentic loop iterations per turn (prevents infinite tool loops)
+const MAX_TURN_ITERATIONS: usize = 20;
+
+/// Trait for configuration providers (for test mocking).
 pub trait ConfigProvider: Send + Sync {
     fn get_config(&self) -> Arc<Config>;
 }
 
-/// Trait for memory providers.
-/// TODO: Wire up Runtime to accept Arc<dyn MemoryProvider> instead of concrete MemoryStore.
-/// This would allow swapping storage backends and test mocking.
+/// Trait for memory providers (for test mocking).
 pub trait MemoryProvider: Send + Sync {
-    fn append_entry(&self, session_id: Uuid, entry: MemoryEntry) -> impl Future<Output = CoreResult<()>> + Send;
+    fn append_entry(
+        &self,
+        session_id: Uuid,
+        entry: MemoryEntry,
+    ) -> impl Future<Output = CoreResult<()>> + Send;
     fn load_memory(&self, session_id: Uuid) -> impl Future<Output = CoreResult<Memory>> + Send;
-    fn save_memory(&self, session_id: Uuid, memory: &Memory) -> impl Future<Output = CoreResult<()>> + Send;
+    fn save_memory(
+        &self,
+        session_id: Uuid,
+        memory: &Memory,
+    ) -> impl Future<Output = CoreResult<()>> + Send;
 }
 
-/// Main agent runtime - orchestrates the turn loop
+/// Resolve an API key: config field → env var → None
+fn resolve_api_key(config_key: &Option<String>, provider_id: &str) -> Option<String> {
+    if let Some(k) = config_key {
+        if !k.is_empty() {
+            return Some(k.clone());
+        }
+    }
+    let env_var = match provider_id {
+        "anthropic" => "ANTHROPIC_API_KEY",
+        "openai" => "OPENAI_API_KEY",
+        "google" => "GOOGLE_API_KEY",
+        "groq" => "GROQ_API_KEY",
+        "openrouter" => "OPENROUTER_API_KEY",
+        "deepseek" => "DEEPSEEK_API_KEY",
+        "xai" => "XAI_API_KEY",
+        "mistral" => "MISTRAL_API_KEY",
+        "together" => "TOGETHER_API_KEY",
+        "fireworks" => "FIREWORKS_API_KEY",
+        "cerebras" => "CEREBRAS_API_KEY",
+        "deepinfra" => "DEEPINFRA_API_KEY",
+        _ => return None,
+    };
+    std::env::var(env_var).ok()
+}
+
+/// Build a boxed LLM provider from config
+fn make_provider(
+    provider_id: &str,
+    api_key: Option<String>,
+    default_model: &str,
+) -> CoreResult<Box<dyn Provider>> {
+    match provider_id {
+        "anthropic" => {
+            let key = api_key.ok_or_else(|| {
+                CoreError::ConfigError(
+                    "Anthropic requires ANTHROPIC_API_KEY env var or [agent].api_key in config"
+                        .to_string(),
+                )
+            })?;
+            Ok(Box::new(AnthropicProvider::new(
+                key,
+                default_model.to_string(),
+            )))
+        }
+        id => {
+            let base_url = match id {
+                "openai" => "https://api.openai.com/v1",
+                "google" => "https://generativelanguage.googleapis.com/v1beta/openai",
+                "groq" => "https://api.groq.com/openai/v1",
+                "openrouter" => "https://openrouter.ai/api/v1",
+                "deepseek" => "https://api.deepseek.com/v1",
+                "xai" => "https://api.x.ai/v1",
+                "mistral" => "https://api.mistral.ai/v1",
+                "together" => "https://api.together.xyz/v1",
+                "fireworks" => "https://api.fireworks.ai/inference/v1",
+                "cerebras" => "https://api.cerebras.ai/v1",
+                "deepinfra" => "https://api.deepinfra.com/v1/openai",
+                "ollama" | "lmstudio" => "http://localhost:11434/v1",
+                other => {
+                    return Err(CoreError::ConfigError(format!(
+                        "Unknown provider: '{}'. Supported: anthropic, openai, google, groq, openrouter, deepseek, xai, mistral, together, fireworks, cerebras, deepinfra, ollama",
+                        other
+                    )))
+                }
+            };
+            Ok(Box::new(OpenAiCompatibleProvider::new(
+                id,
+                base_url,
+                api_key,
+                default_model.to_string(),
+            )))
+        }
+    }
+}
+
+/// Main agent runtime — orchestrates the ReAct agentic turn loop
 pub struct Runtime {
     config: Arc<Config>,
+    provider: Arc<dyn Provider>,
     memory_store: Arc<tokio::sync::Mutex<MemoryStore>>,
     tool_registry: Arc<tokio::sync::Mutex<ToolRegistry>>,
+    skill_registry: Arc<tokio::sync::Mutex<SkillRegistry>>,
+    mcp_manager: Arc<tokio::sync::Mutex<McpManager>>,
+    subagents: Arc<SubAgentSpawner>,
+    swarm_registry: Arc<tokio::sync::RwLock<SwarmRegistry>>,
     current_session: Arc<RwLock<Option<Uuid>>>,
     current_memory: Arc<RwLock<Memory>>,
+    /// Conversation history — persists across turns within a session
+    message_history: Arc<tokio::sync::Mutex<Vec<Message>>>,
 }
 
 impl Runtime {
@@ -43,36 +149,72 @@ impl Runtime {
             .map_err(|e| CoreError::ConfigError(e.to_string()))?;
 
         let mut memory_store = MemoryStore::new(data_dir);
-        memory_store.init().await.map_err(|e| CoreError::MemoryError(e.to_string()))?;
+        memory_store
+            .init()
+            .await
+            .map_err(|e| CoreError::MemoryError(e.to_string()))?;
 
-        let config = Arc::new(config);
+        let provider_id = config.agent.provider.clone();
+        let api_key = resolve_api_key(&config.agent.api_key, &provider_id);
+        let provider = make_provider(&provider_id, api_key, &config.agent.model)?;
 
-        Ok(Self {
-            config,
+        let max_agents = config.agent.max_concurrent_agents;
+        let subagents = Arc::new(SubAgentSpawner::with_max_concurrent(max_agents));
+
+        let runtime = Self {
+            provider: Arc::from(provider),
+            config: Arc::new(config),
             memory_store: Arc::new(tokio::sync::Mutex::new(memory_store)),
             tool_registry: Arc::new(tokio::sync::Mutex::new(ToolRegistry::new())),
+            skill_registry: Arc::new(tokio::sync::Mutex::new(SkillRegistry::new())),
+            mcp_manager: Arc::new(tokio::sync::Mutex::new(McpManager::new())),
+            subagents: subagents.clone(),
+            swarm_registry: Arc::new(tokio::sync::RwLock::new(SwarmRegistry::new())),
             current_session: Arc::new(RwLock::new(None)),
             current_memory: Arc::new(RwLock::new(Memory::new(1000))),
-        })
+            message_history: Arc::new(tokio::sync::Mutex::new(Vec::new())),
+        };
+
+        // Register SubAgent Tools
+        {
+            let mut tools = runtime.tool_registry.blocking_lock();
+            tools.register(Box::new(SpawnAgentTool { spawner: subagents.clone() }));
+            tools.register(Box::new(AgentStatusTool { spawner: subagents.clone() }));
+            tools.register(Box::new(AgentListTool { spawner: subagents.clone() }));
+            tools.register(Box::new(AgentMessageTool { spawner: subagents.clone() }));
+            tools.register(Box::new(AgentTerminateTool { spawner: subagents.clone() }));
+            
+            tools.register(Box::new(CreateSwarmTool { registry: runtime.swarm_registry.clone() }));
+            tools.register(Box::new(ListSwarmsTool { registry: runtime.swarm_registry.clone() }));
+        }
+
+        // Start Orchestrator Task for Sub-Agents
+        if let Some(mut rx) = subagents.take_receiver() {
+            let spawner = subagents.clone();
+            tokio::spawn(async move {
+                while let Some(agent_id) = rx.recv().await {
+                    let spawner_inner = spawner.clone();
+                    tokio::spawn(async move {
+                        // Very simple run loop for the subagent
+                        if let Some(_agent) = spawner_inner.get_mut(agent_id).await {
+                            // Subagent loop logic would go here.
+                            // For now, we simulate an async task duration.
+                            let _ = spawner_inner.update_state(agent_id, awakened_subagents::agent::AgentState::Running).await;
+                            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                            let _ = spawner_inner.complete_agent(agent_id, "Subagent finished task successfully".to_string()).await;
+                        }
+                    });
+                }
+            });
+        }
+
+        Ok(runtime)
     }
 
     /// Create a new runtime with a shared (hot-reloadable) configuration.
-    /// Uses `shared_config.load()` to get the current config snapshot.
     pub async fn with_shared_config(shared_config: SharedConfig) -> CoreResult<Self> {
         let config = shared_config.load();
-        let data_dir = awakened_config::loader::ConfigLoader::data_dir()
-            .map_err(|e| CoreError::ConfigError(e.to_string()))?;
-
-        let mut memory_store = MemoryStore::new(data_dir);
-        memory_store.init().await.map_err(|e| CoreError::MemoryError(e.to_string()))?;
-
-        Ok(Self {
-            config,
-            memory_store: Arc::new(tokio::sync::Mutex::new(memory_store)),
-            tool_registry: Arc::new(tokio::sync::Mutex::new(ToolRegistry::new())),
-            current_session: Arc::new(RwLock::new(None)),
-            current_memory: Arc::new(RwLock::new(Memory::new(1000))),
-        })
+        Self::new((*config).clone()).await
     }
 
     /// Get the configuration
@@ -85,34 +227,162 @@ impl Runtime {
         self.tool_registry.clone()
     }
 
-    /// Start a new session
+    /// Get the skill registry
+    pub fn skills(&self) -> Arc<tokio::sync::Mutex<SkillRegistry>> {
+        self.skill_registry.clone()
+    }
+
+    /// Load MCP servers
+    pub async fn load_mcp(&self, mcp_config: McpConfig) -> CoreResult<()> {
+        let mut manager = self.mcp_manager.lock().await;
+        if let Err(e) = manager.load_config(mcp_config).await {
+            tracing::warn!("Failed to load MCP config: {}", e);
+            return Ok(());
+        }
+        
+        let mut tools = self.tool_registry.lock().await;
+        let mcp_arc = self.mcp_manager.clone();
+        
+        for proxy in manager.get_tools() {
+            let adapter = McpAdapterTool {
+                proxy: proxy.clone(),
+                manager: mcp_arc.clone(),
+            };
+            tools.register(Box::new(adapter));
+        }
+        
+        Ok(())
+    }
+
+    /// Start a new session, resetting history and memory
     pub async fn new_session(&self, name: String) -> CoreResult<Session> {
         let session = Session::new(name);
         let session_id = session.id;
 
         {
-            let mut guard = self.current_session.write().map_err(|e| CoreError::RuntimeError(e.to_string()))?;
+            let mut guard = self
+                .current_session
+                .write()
+                .map_err(|e| CoreError::RuntimeError(e.to_string()))?;
             *guard = Some(session_id);
         }
         {
-            let mut guard = self.current_memory.write().map_err(|e| CoreError::MemoryError(e.to_string()))?;
+            let mut guard = self
+                .current_memory
+                .write()
+                .map_err(|e| CoreError::MemoryError(e.to_string()))?;
             *guard = Memory::new(1000);
+        }
+        {
+            let mut hist = self.message_history.lock().await;
+            hist.clear();
+            hist.push(self.system_message());
         }
 
         Ok(session)
     }
 
-    /// Run a single turn
-    pub async fn run_turn(&self, prompt: &str) -> CoreResult<String> {
-        tracing::info!("Running turn with prompt: {}", prompt);
+    fn system_message(&self) -> Message {
+        Message {
+            role: MessageRole::System,
+            content: "You are Awakened, a high-performance AI coding assistant. \
+                You have access to tools for file operations, bash commands, and code analysis. \
+                Be concise and accurate. Prefer surgical edits over full file rewrites. \
+                When using tools, always explain what you are doing."
+                .to_string(),
+            tool_calls: None,
+            tool_call_id: None,
+        }
+    }
 
+    /// Snapshot the current tool definitions (releases the lock immediately)
+    async fn snapshot_tool_definitions(&self) -> Vec<ToolDefinition> {
+        let registry = self.tool_registry.lock().await;
+        registry
+            .list()
+            .into_iter()
+            .map(|tool| {
+                // Build a JSON Schema object from the ToolParam vec
+                let params = tool.parameters();
+                let properties: serde_json::Map<String, serde_json::Value> = params
+                    .iter()
+                    .map(|p| {
+                        (
+                            p.name.clone(),
+                            serde_json::json!({
+                                "type": p.param_type.to_string(),
+                                "description": p.description,
+                            }),
+                        )
+                    })
+                    .collect();
+                let required: Vec<&str> = params
+                    .iter()
+                    .filter(|p| p.required)
+                    .map(|p| p.name.as_str())
+                    .collect();
+
+                ToolDefinition {
+                    name: tool.name().to_string(),
+                    description: tool.description().to_string(),
+                    parameters: serde_json::json!({
+                        "type": "object",
+                        "properties": properties,
+                        "required": required,
+                    }),
+                }
+            })
+            .collect()
+        // lock released here
+    }
+
+    /// Run a single turn — public entry point for TUI and server
+    pub async fn run_turn(&self, prompt: &str) -> CoreResult<String> {
+        tracing::info!("Running turn: {}", prompt);
         let start = std::time::Instant::now();
 
-        // Build the turn request
-        let request = TurnRequest::new(prompt.to_string());
+        // Ensure history has a system message
+        {
+            let mut hist = self.message_history.lock().await;
+            if hist.is_empty() {
+                hist.push(self.system_message());
+            }
+            hist.push(Message {
+                role: MessageRole::User,
+                content: prompt.to_string(),
+                tool_calls: None,
+                tool_call_id: None,
+            });
+        }
 
-        // Execute the turn with timeout
+        // Get session_id for skill context
+        let session_id = {
+            self.current_session
+                .read()
+                .map_err(|e| CoreError::RuntimeError(e.to_string()))
+                .map(|g| *g)?
+        };
+
+        // Auto-activate skills based on input
+        if let Some(sid) = session_id {
+            let ctx = SkillContext::new(sid.to_string(), prompt.to_string());
+            let mut skills = self.skill_registry.lock().await;
+            if let Ok(activated) = skills.auto_activate(&ctx).await {
+                if !activated.is_empty() {
+                    let mut hist = self.message_history.lock().await;
+                    hist.push(Message {
+                        role: MessageRole::System,
+                        content: format!("The following skills were automatically activated to assist with the user's request: {}", activated.join(", ")),
+                        tool_calls: None,
+                        tool_call_id: None,
+                    });
+                }
+            }
+        }
+
+        let request = TurnRequest::new(prompt.to_string());
         let timeout_secs = self.config.agent.turn_timeout_secs;
+
         let response = tokio::time::timeout(
             Duration::from_secs(timeout_secs),
             self.execute_turn(request),
@@ -120,22 +390,32 @@ impl Runtime {
         .await
         .map_err(|_| CoreError::TurnFailed(format!("Turn timed out after {}s", timeout_secs)))??;
 
-        let elapsed = start.elapsed();
-        tracing::info!("Turn completed in {:?}", elapsed);
+        tracing::info!("Turn completed in {:?}", start.elapsed());
 
-        // Extract session_id before any await (guard must not cross await boundary)
-        let session_id = {
-            let guard = self.current_session.read().map_err(|e| CoreError::RuntimeError(e.to_string()))?;
-            *guard
+        // Append final assistant message to history
+        {
+            let mut hist = self.message_history.lock().await;
+            hist.push(Message {
+                role: MessageRole::Assistant,
+                content: response.content.clone(),
+                tool_calls: None,
+                tool_call_id: None,
+            });
+        }
+
+        // Persist to memory store if session is active
+        let session_id_again = {
+            self.current_session
+                .read()
+                .map_err(|e| CoreError::RuntimeError(e.to_string()))
+                .map(|g| *g)?
         };
-
-        // Store in memory
-        if let Some(session_id) = session_id {
+        if let Some(sid) = session_id_again {
             let entry = MemoryEntry::new(MemoryType::Session, prompt.to_string());
             self.memory_store
                 .lock()
                 .await
-                .append_memory_atomic(session_id, &entry)
+                .append_memory_atomic(sid, &entry)
                 .await
                 .map_err(|e| CoreError::MemoryError(e.to_string()))?;
         }
@@ -143,100 +423,145 @@ impl Runtime {
         Ok(response.content)
     }
 
-    /// Execute the turn through the agent loop
-    async fn execute_turn(&self, request: TurnRequest) -> CoreResult<TurnResponse> {
-        // Phase 1: Analyze the request
-        tracing::debug!("Phase 1: Analyzing request");
-        self.analyze_request(&request).await?;
+    /// Execute the ReAct agentic loop: LLM → tools → LLM → ... → final answer
+    async fn execute_turn(&self, _request: TurnRequest) -> CoreResult<TurnResponse> {
+        let tools = self.snapshot_tool_definitions().await;
+        let model = self.config.agent.model.clone();
+        let max_tokens = self.config.agent.max_tokens;
+        let temperature = self.config.agent.temperature as f64;
 
-        // Phase 2: Check for tool calls
-        tracing::debug!("Phase 2: Checking for tool calls");
-        let tool_calls = self.check_tools(&request).await?;
+        for iteration in 1..=MAX_TURN_ITERATIONS {
+            // Snapshot message history (releases lock before LLM call)
+            let messages = { self.message_history.lock().await.clone() };
 
-        // Phase 3: Execute tool calls if any
-        let tool_results = if !tool_calls.is_empty() {
-            tracing::debug!("Phase 3: Executing {} tool call(s)", tool_calls.len());
-            self.execute_tool_calls(&tool_calls).await?
-        } else {
-            Vec::new()
-        };
-
-        // Phase 4: Generate response
-        tracing::debug!("Phase 4: Generating response");
-        let response = self.generate_response(&request, &tool_calls, &tool_results).await?;
-
-        Ok(response)
-    }
-
-    /// Analyze the incoming request
-    async fn analyze_request(&self, request: &TurnRequest) -> CoreResult<()> {
-        tracing::debug!("Analyzing request: {}", request.prompt);
-        Ok(())
-    }
-
-    /// Check if any tools should be called
-    async fn check_tools(
-        &self,
-        _request: &TurnRequest,
-    ) -> CoreResult<Vec<crate::turn::ToolCall>> {
-        Ok(Vec::new())
-    }
-
-    /// Execute tool calls by looking up tools in the registry and running them.
-    async fn execute_tool_calls(
-        &self,
-        tool_calls: &[crate::turn::ToolCall],
-    ) -> CoreResult<Vec<awakened_tools::ToolResult>> {
-        let registry = self.tool_registry.lock().await;
-        let mut results = Vec::with_capacity(tool_calls.len());
-
-        for call in tool_calls {
-            if let Some(tool) = registry.get(&call.name) {
-                let params = call.arguments.as_object()
-                    .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-                    .unwrap_or_default();
-                match tool.execute(params).await {
-                    Ok(result) => {
-                        tracing::debug!("Tool '{}' executed: {}", call.name, result.output);
-                        results.push(result);
-                    }
-                    Err(e) => {
-                        tracing::warn!("Tool '{}' failed: {}", call.name, e);
-                        results.push(awakened_tools::ToolResult::error(format!(
-                            "Tool '{}' failed: {}",
-                            call.name, e
-                        )));
-                    }
+            let chat_req = {
+                let req = ChatRequest::new(model.clone(), messages)
+                    .with_temperature(temperature)
+                    .with_max_tokens(max_tokens);
+                if tools.is_empty() {
+                    req
+                } else {
+                    req.with_tools(tools.clone())
                 }
-            } else {
-                tracing::warn!("Tool '{}' not found in registry", call.name);
-                results.push(awakened_tools::ToolResult::error(format!(
-                    "Tool '{}' not found",
-                    call.name
-                )));
+            };
+
+            tracing::debug!("LLM call (iteration {}/{})", iteration, MAX_TURN_ITERATIONS);
+
+            let response = self
+                .provider
+                .chat(chat_req)
+                .await
+                .map_err(|e| CoreError::TurnFailed(format!("LLM call failed: {}", e)))?;
+
+            let choice = response
+                .choices
+                .into_iter()
+                .next()
+                .ok_or_else(|| CoreError::TurnFailed("LLM returned no choices".to_string()))?;
+
+            let finish_reason = choice.finish_reason.as_deref().unwrap_or("stop");
+            let content = choice.message.content.clone();
+            let raw_calls = choice.message.tool_calls.clone().unwrap_or_default();
+
+            tracing::debug!(
+                "finish_reason={}, content_len={}, tool_calls={}",
+                finish_reason,
+                content.len(),
+                raw_calls.len()
+            );
+
+            // No tool calls → final answer
+            if raw_calls.is_empty()
+                || matches!(finish_reason, "stop" | "end_turn" | "length" | "max_tokens")
+            {
+                return Ok(TurnResponse::new(content));
+            }
+
+            // Execute tool calls sequentially.
+            // IMPORTANT: We must NOT hold the Mutex<ToolRegistry> lock across an .await.
+            // Strategy: grab the lock briefly to check the tool exists, then drop it,
+            // then call execute() via the Arc<Mutex> — execute() acquires the lock itself.
+            tracing::info!("Executing {} tool call(s)", raw_calls.len());
+            let mut tool_outputs: Vec<(String, String)> = Vec::new(); // (call_id, output)
+
+            for tc in &raw_calls {
+                let args: HashMap<String, serde_json::Value> =
+                    serde_json::from_str(&tc.arguments).unwrap_or_default();
+
+                // 1. Check existence with a brief, non-async lock scope
+                let tool_exists = {
+                    let reg = self.tool_registry.lock().await;
+                    reg.contains(&tc.name)
+                }; // lock released here
+
+                let result = if !tool_exists {
+                    ToolResult::error(format!("Tool '{}' not found", tc.name))
+                } else {
+                    // 2. Execute — acquires the lock internally, safe across .await
+                    self.tool_registry
+                        .lock()
+                        .await
+                        .execute(&tc.name, args)
+                        .await
+                        .unwrap_or_else(|e| {
+                            ToolResult::error(format!("Tool '{}' failed: {}", tc.name, e))
+                        })
+                };
+
+                let output = if result.success {
+                    result.output
+                } else {
+                    result
+                        .error
+                        .unwrap_or_else(|| "Tool failed with no error message".to_string())
+                };
+
+                tracing::debug!("Tool '{}' output: {} chars", tc.name, output.len());
+                tool_outputs.push((tc.id.clone(), output));
+            }
+
+            // Append assistant tool-call message + tool results to history
+            {
+                let mut hist = self.message_history.lock().await;
+
+                hist.push(Message {
+                    role: MessageRole::Assistant,
+                    content: content.clone(),
+                    tool_calls: Some(
+                        raw_calls
+                            .iter()
+                            .map(|tc| awakened_provider::ToolCall {
+                                id: tc.id.clone(),
+                                name: tc.name.clone(),
+                                arguments: tc.arguments.clone(),
+                            })
+                            .collect(),
+                    ),
+                    tool_call_id: None,
+                });
+
+                for (call_id, output) in tool_outputs {
+                    hist.push(Message {
+                        role: MessageRole::Tool,
+                        content: output,
+                        tool_calls: None,
+                        tool_call_id: Some(call_id),
+                    });
+                }
             }
         }
 
-        Ok(results)
+        Ok(TurnResponse::new(format!(
+            "Reached maximum tool call iterations ({}). Stopping.",
+            MAX_TURN_ITERATIONS
+        )))
     }
 
-    /// Generate the final response
-    async fn generate_response(
+    /// Run the continuous turn loop (for headless / piped input mode)
+    pub async fn run_loop(
         &self,
-        request: &TurnRequest,
-        _tool_calls: &[crate::turn::ToolCall],
-        _tool_results: &[awakened_tools::ToolResult],
-    ) -> CoreResult<TurnResponse> {
-        let response = TurnResponse::new(format!(
-            "Processed: {}",
-            request.prompt
-        ));
-
-        Ok(response)
-    }
-
-    /// Run the continuous turn loop
-    pub async fn run_loop(&self, mut input_rx: tokio::sync::mpsc::Receiver<String>) -> CoreResult<()> {
+        mut input_rx: tokio::sync::mpsc::Receiver<String>,
+    ) -> CoreResult<()> {
         tracing::info!("Starting continuous turn loop");
 
         loop {
@@ -257,24 +582,29 @@ impl Runtime {
         Ok(())
     }
 
-    /// Shutdown the runtime gracefully
+    /// Shutdown the runtime gracefully — saves session state to disk
     pub async fn shutdown(&self) -> CoreResult<()> {
-        tracing::info!("Shutting down runtime");
+        tracing::info!("Shutting down runtime, saving state...");
 
-        // Extract session_id before any await
         let session_id = {
-            let guard = self.current_session.read().map_err(|e| CoreError::RuntimeError(e.to_string()))?;
-            *guard
+            self.current_session
+                .read()
+                .map_err(|e| CoreError::RuntimeError(e.to_string()))
+                .map(|g| *g)?
         };
 
-        if let Some(session_id) = session_id {
+        if let Some(sid) = session_id {
             let store = self.memory_store.lock().await;
             let memory = {
-                let guard = self.current_memory.read().map_err(|e| CoreError::MemoryError(e.to_string()))?;
-                guard.clone()
+                self.current_memory
+                    .read()
+                    .map_err(|e| CoreError::MemoryError(e.to_string()))
+                    .map(|g| g.clone())?
             };
-            if let Err(e) = store.save_memory(session_id, &memory).await {
+            if let Err(e) = store.save_memory(sid, &memory).await {
                 tracing::warn!("Failed to save memory on shutdown: {}", e);
+            } else {
+                tracing::info!("Session state saved (session={})", sid);
             }
         }
 

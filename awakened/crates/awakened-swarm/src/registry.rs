@@ -82,12 +82,7 @@ impl SwarmRegistry {
         }
     }
 
-    pub fn record_file_edit(
-        &mut self,
-        swarm_id: &str,
-        agent_id: Uuid,
-        file: PathBuf,
-    ) -> Vec<Uuid> {
+    pub fn record_file_edit(&mut self, swarm_id: &str, agent_id: Uuid, file: PathBuf) -> Vec<Uuid> {
         info!(swarm_id = %swarm_id, agent_id = %agent_id, file = ?file, "Recording file edit in registry");
         let conflict_targets = self.file_registry.record_edit(file.clone(), agent_id);
 

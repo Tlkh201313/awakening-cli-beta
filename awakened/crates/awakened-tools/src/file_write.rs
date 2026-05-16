@@ -27,13 +27,17 @@ impl FileWriteTool {
         let resolved = self.base_dir.join(path);
 
         if let Some(parent) = resolved.parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .with_context(|| format!("Failed to create parent directory: {}", parent.display()))?;
+            tokio::fs::create_dir_all(parent).await.with_context(|| {
+                format!("Failed to create parent directory: {}", parent.display())
+            })?;
         }
 
-        let canonical_base = self.base_dir.canonicalize()
-            .with_context(|| format!("Failed to resolve base directory: {}", self.base_dir.display()))?;
+        let canonical_base = self.base_dir.canonicalize().with_context(|| {
+            format!(
+                "Failed to resolve base directory: {}",
+                self.base_dir.display()
+            )
+        })?;
 
         let canonical_parent = resolved
             .parent()
@@ -117,7 +121,9 @@ impl Tool for FileWriteTool {
                 .append(true)
                 .open(&resolved)
                 .await
-                .with_context(|| format!("Failed to open file for appending: {}", resolved.display()))?;
+                .with_context(|| {
+                    format!("Failed to open file for appending: {}", resolved.display())
+                })?;
 
             file.write_all(content.as_bytes())
                 .await
@@ -160,8 +166,14 @@ mod tests {
         let tool = FileWriteTool::new("/tmp");
         let result = tool
             .execute(HashMap::from([
-                ("path".to_string(), Value::String("../../etc/evil.txt".to_string())),
-                ("content".to_string(), Value::String("malicious".to_string())),
+                (
+                    "path".to_string(),
+                    Value::String("../../etc/evil.txt".to_string()),
+                ),
+                (
+                    "content".to_string(),
+                    Value::String("malicious".to_string()),
+                ),
             ]))
             .await
             .unwrap();

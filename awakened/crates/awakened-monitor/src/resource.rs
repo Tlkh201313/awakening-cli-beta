@@ -111,8 +111,7 @@ impl ResourceMonitor {
 
                     if parts.len() >= 3 {
                         let gpu_percent = parts[0].parse::<f32>().ok();
-                        let gpu_memory_used_gb =
-                            parts[1].parse::<f64>().ok().map(|mb| mb / 1024.0);
+                        let gpu_memory_used_gb = parts[1].parse::<f64>().ok().map(|mb| mb / 1024.0);
                         let gpu_memory_total_gb =
                             parts[2].parse::<f64>().ok().map(|mb| mb / 1024.0);
 

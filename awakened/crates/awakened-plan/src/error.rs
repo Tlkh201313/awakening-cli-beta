@@ -11,10 +11,7 @@ pub enum PlanError {
     StepNotFound(usize),
 
     #[error("Invalid state transition from {from:?} to {to:?}")]
-    InvalidStateTransition {
-        from: StateLabel,
-        to: StateLabel,
-    },
+    InvalidStateTransition { from: StateLabel, to: StateLabel },
 
     #[error("Plan must be approved before execution")]
     PlanNotApproved,

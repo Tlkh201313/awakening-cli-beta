@@ -1,7 +1,9 @@
-use anyhow::Result;
 #[cfg(feature = "dynamic")]
 use anyhow::Context;
+use anyhow::Result;
 use std::collections::HashMap;
+#[cfg(feature = "dynamic")]
+use wasmtime::{Engine, Module};
 
 use crate::plugin::{PluginError, PluginInfo, PluginState};
 use crate::Plugin;
@@ -10,6 +12,10 @@ use crate::Plugin;
 pub struct PluginRegistry {
     plugins: HashMap<String, Box<dyn Plugin>>,
     states: HashMap<String, PluginState>,
+    #[cfg(feature = "dynamic")]
+    wasm_modules: HashMap<String, Module>,
+    #[cfg(feature = "dynamic")]
+    engine: Engine,
 }
 
 impl PluginRegistry {
@@ -17,6 +23,10 @@ impl PluginRegistry {
         Self {
             plugins: HashMap::new(),
             states: HashMap::new(),
+            #[cfg(feature = "dynamic")]
+            wasm_modules: HashMap::new(),
+            #[cfg(feature = "dynamic")]
+            engine: Engine::default(),
         }
     }
 
@@ -35,7 +45,12 @@ impl PluginRegistry {
             .get_mut(name)
             .ok_or_else(|| PluginError::NotFound(name.to_string()))?;
 
-        if matches!(self.states.get(name), Some(PluginState::Installed) | Some(PluginState::Activated) | Some(PluginState::Running)) {
+        if matches!(
+            self.states.get(name),
+            Some(PluginState::Installed)
+                | Some(PluginState::Activated)
+                | Some(PluginState::Running)
+        ) {
             return Err(PluginError::AlreadyInstalled(name.to_string()).into());
         }
 
@@ -76,7 +91,10 @@ impl PluginRegistry {
         self.plugins.get(name).map(|p| {
             let mut info = p.info();
             info.state = self.states.get(name).cloned().unwrap_or_else(|| {
-                tracing::warn!("Plugin '{}' has no state tracked, defaulting to Discovered", name);
+                tracing::warn!(
+                    "Plugin '{}' has no state tracked, defaulting to Discovered",
+                    name
+                );
                 PluginState::Discovered
             });
             info
@@ -89,14 +107,13 @@ impl PluginRegistry {
             .values()
             .map(|p| {
                 let mut info = p.info();
-                info.state = self
-                    .states
-                    .get(p.name())
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        tracing::warn!("Plugin '{}' has no state tracked, defaulting to Discovered", p.name());
-                        PluginState::Discovered
-                    });
+                info.state = self.states.get(p.name()).cloned().unwrap_or_else(|| {
+                    tracing::warn!(
+                        "Plugin '{}' has no state tracked, defaulting to Discovered",
+                        p.name()
+                    );
+                    PluginState::Discovered
+                });
                 info
             })
             .collect()
@@ -106,12 +123,7 @@ impl PluginRegistry {
     pub fn active(&self) -> Vec<String> {
         self.states
             .iter()
-            .filter(|(_, state)| {
-                matches!(
-                    state,
-                    PluginState::Activated | PluginState::Running
-                )
-            })
+            .filter(|(_, state)| matches!(state, PluginState::Activated | PluginState::Running))
             .map(|(name, _)| name.clone())
             .collect()
     }
@@ -133,7 +145,6 @@ impl PluginRegistry {
     /// Load plugins from a directory (dynamic loading)
     #[cfg(feature = "dynamic")]
     pub async fn load_from_dir(&mut self, dir: &str) -> Result<Vec<String>> {
-        use libloading::Library;
         use std::path::Path;
 
         let mut loaded = Vec::new();
@@ -146,21 +157,24 @@ impl PluginRegistry {
         let mut entries = tokio::fs::read_dir(dir_path).await?;
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) == Some("so")
-                || path.extension().and_then(|s| s.to_str()) == Some("dll")
-            {
+            if path.extension().and_then(|s| s.to_str()) == Some("wasm") {
                 let name = path
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .unwrap_or("unknown")
                     .to_string();
 
-                tracing::info!("Loading plugin from: {:?}", path);
-                let lib = unsafe { Library::new(&path) }
-                    .with_context(|| format!("Failed to load plugin: {:?}", path))?;
-
-                // Plugin loading logic would go here
-                // This is a placeholder for dynamic loading
+                tracing::info!("Loading WASM plugin from: {:?}", path);
+                
+                let wasm_bytes = tokio::fs::read(&path).await
+                    .with_context(|| format!("Failed to read WASM file: {:?}", path))?;
+                
+                let module = Module::new(&self.engine, &wasm_bytes)
+                    .with_context(|| format!("Failed to compile WASM module: {}", name))?;
+                
+                self.wasm_modules.insert(name.clone(), module);
+                self.states.insert(name.clone(), PluginState::Discovered);
+                
                 loaded.push(name);
             }
         }

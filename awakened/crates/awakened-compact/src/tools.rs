@@ -192,7 +192,10 @@ mod tests {
         let tool = CompactContextTool::new(compactor);
 
         let mut conv = Conversation::new();
-        conv.add(CompactMessage::new("user", "old message one about editing the authentication module in src/auth.rs"));
+        conv.add(CompactMessage::new(
+            "user",
+            "old message one about editing the authentication module in src/auth.rs",
+        ));
         conv.add(CompactMessage::new("user", "old message two about fixing the database connection pool and retry logic in src/db.rs"));
         conv.add(CompactMessage::new("user", "recent msg"));
 
@@ -201,9 +204,9 @@ mod tests {
         };
         let output = tool.execute(&input, &conv);
 
-    assert!(output.success);
-    assert!(output.data["compacted"].as_bool().unwrap());
-    assert!(output.data["removed_count"].as_u64().unwrap() > 0);
+        assert!(output.success);
+        assert!(output.data["compacted"].as_bool().unwrap());
+        assert!(output.data["removed_count"].as_u64().unwrap() > 0);
     }
 
     #[test]

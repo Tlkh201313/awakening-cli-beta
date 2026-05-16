@@ -68,20 +68,24 @@ impl Tool for TaskSpawnTool {
             None => return Ok(ToolResult::error("Missing required parameter: command")),
         };
 
-        let working_dir = params.get("working_dir").and_then(|v| v.as_str()).map(String::from);
+        let working_dir = params
+            .get("working_dir")
+            .and_then(|v| v.as_str())
+            .map(String::from);
 
-        match self.manager.spawn(name.clone(), command.clone(), working_dir).await {
+        match self
+            .manager
+            .spawn(name.clone(), command.clone(), working_dir)
+            .await
+        {
             Ok(id) => {
                 let metadata = serde_json::json!({
                     "task_id": id.to_string(),
                     "name": name,
                     "command": command,
                 });
-                Ok(ToolResult::success(format!(
-                    "Task spawned with ID: {}",
-                    id
-                ))
-                .with_metadata(metadata))
+                Ok(ToolResult::success(format!("Task spawned with ID: {}", id))
+                    .with_metadata(metadata))
             }
             Err(e) => Ok(ToolResult::error(format!("Failed to spawn task: {}", e))),
         }
@@ -153,7 +157,10 @@ impl Tool for TaskStatusTool {
                 ))
                 .with_metadata(metadata))
             }
-            None => Ok(ToolResult::error(format!("Task not found: {}", task_id_str))),
+            None => Ok(ToolResult::error(format!(
+                "Task not found: {}",
+                task_id_str
+            ))),
         }
     }
 }
@@ -256,10 +263,7 @@ impl Tool for TaskCancelTool {
         };
 
         match self.manager.cancel(&task_id).await {
-            Ok(()) => Ok(ToolResult::success(format!(
-                "Task {} cancelled",
-                task_id
-            ))),
+            Ok(()) => Ok(ToolResult::success(format!("Task {} cancelled", task_id))),
             Err(e) => Ok(ToolResult::error(format!("Failed to cancel task: {}", e))),
         }
     }
@@ -371,10 +375,7 @@ mod tests {
         let (spawn, _, _, _, _, _tmp) = make_tool_set().await;
         let result = spawn
             .execute(HashMap::from([
-                (
-                    "name".to_string(),
-                    Value::String("test task".to_string()),
-                ),
+                ("name".to_string(), Value::String("test task".to_string())),
                 (
                     "command".to_string(),
                     Value::String("echo hello".to_string()),
@@ -421,7 +422,10 @@ mod tests {
             .await
             .unwrap();
 
-        let task_id = spawn_result.metadata["task_id"].as_str().unwrap().to_string();
+        let task_id = spawn_result.metadata["task_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         let result = status
             .execute(HashMap::from([(
@@ -456,14 +460,8 @@ mod tests {
 
         spawn
             .execute(HashMap::from([
-                (
-                    "name".to_string(),
-                    Value::String("list test".to_string()),
-                ),
-                (
-                    "command".to_string(),
-                    Value::String("echo a".to_string()),
-                ),
+                ("name".to_string(), Value::String("list test".to_string())),
+                ("command".to_string(), Value::String("echo a".to_string())),
             ]))
             .await
             .unwrap();
@@ -490,10 +488,7 @@ mod tests {
         // Spawn a long-running task
         let spawn_result = spawn
             .execute(HashMap::from([
-                (
-                    "name".to_string(),
-                    Value::String("cancel test".to_string()),
-                ),
+                ("name".to_string(), Value::String("cancel test".to_string())),
                 (
                     "command".to_string(),
                     Value::String(
@@ -509,7 +504,10 @@ mod tests {
             .await
             .unwrap();
 
-        let task_id = spawn_result.metadata["task_id"].as_str().unwrap().to_string();
+        let task_id = spawn_result.metadata["task_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         let result = cancel
             .execute(HashMap::from([(
@@ -543,10 +541,7 @@ mod tests {
 
         let spawn_result = spawn
             .execute(HashMap::from([
-                (
-                    "name".to_string(),
-                    Value::String("output test".to_string()),
-                ),
+                ("name".to_string(), Value::String("output test".to_string())),
                 (
                     "command".to_string(),
                     Value::String("echo output_line_123".to_string()),
@@ -555,7 +550,10 @@ mod tests {
             .await
             .unwrap();
 
-        let task_id = spawn_result.metadata["task_id"].as_str().unwrap().to_string();
+        let task_id = spawn_result.metadata["task_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
 
         // Wait for output
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -592,10 +590,7 @@ mod tests {
         let (spawn, _, _, _, _, _tmp) = make_tool_set().await;
         let result = spawn
             .execute(HashMap::from([
-                (
-                    "name".to_string(),
-                    Value::String("dir test".to_string()),
-                ),
+                ("name".to_string(), Value::String("dir test".to_string())),
                 (
                     "command".to_string(),
                     Value::String("echo test".to_string()),

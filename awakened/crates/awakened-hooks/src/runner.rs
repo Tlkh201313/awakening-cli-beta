@@ -104,7 +104,12 @@ async fn run_command(
     let output = match output {
         Ok(Ok(out)) => out,
         Ok(Err(e)) => return Err(e.into()),
-        Err(_) => return Err(anyhow::anyhow!("command timed out after {}s", hook.timeout_secs)),
+        Err(_) => {
+            return Err(anyhow::anyhow!(
+                "command timed out after {}s",
+                hook.timeout_secs
+            ))
+        }
     };
 
     if !output.status.success() {
@@ -132,7 +137,12 @@ async fn run_http(
     let resp = match resp {
         Ok(Ok(r)) => r,
         Ok(Err(e)) => return Err(anyhow::anyhow!("HTTP request failed: {e}")),
-        Err(_) => return Err(anyhow::anyhow!("HTTP request timed out after {}s", hook.timeout_secs)),
+        Err(_) => {
+            return Err(anyhow::anyhow!(
+                "HTTP request timed out after {}s",
+                hook.timeout_secs
+            ))
+        }
     };
 
     let status = resp.status();
@@ -276,11 +286,14 @@ mod tests {
     #[tokio::test]
     async fn test_run_command_hook_timeout() {
         let mut registry = HookRegistry::new();
-        let mut hook = make_command_hook("h1", if cfg!(windows) {
-            "timeout /t 5 /nobreak >nul"
-        } else {
-            "sleep 5"
-        });
+        let mut hook = make_command_hook(
+            "h1",
+            if cfg!(windows) {
+                "timeout /t 5 /nobreak >nul"
+            } else {
+                "sleep 5"
+            },
+        );
         hook.timeout_secs = 1;
         registry.register(hook);
 

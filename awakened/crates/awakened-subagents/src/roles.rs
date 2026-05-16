@@ -39,23 +39,11 @@ impl AgentRole {
                     "grep".to_string(),
                     "websearch".to_string(),
                 ]),
-                HashSet::from([
-                    "write".to_string(),
-                    "bash".to_string(),
-                    "edit".to_string(),
-                ]),
+                HashSet::from(["write".to_string(), "bash".to_string(), "edit".to_string()]),
             ),
             AgentRole::Reader => (
-                HashSet::from([
-                    "read".to_string(),
-                    "glob".to_string(),
-                    "grep".to_string(),
-                ]),
-                HashSet::from([
-                    "write".to_string(),
-                    "bash".to_string(),
-                    "edit".to_string(),
-                ]),
+                HashSet::from(["read".to_string(), "glob".to_string(), "grep".to_string()]),
+                HashSet::from(["write".to_string(), "bash".to_string(), "edit".to_string()]),
             ),
             AgentRole::Reasoner => (
                 HashSet::from([
@@ -64,11 +52,7 @@ impl AgentRole {
                     "grep".to_string(),
                     "websearch".to_string(),
                 ]),
-                HashSet::from([
-                    "write".to_string(),
-                    "bash".to_string(),
-                    "edit".to_string(),
-                ]),
+                HashSet::from(["write".to_string(), "bash".to_string(), "edit".to_string()]),
             ),
             AgentRole::Executor => (
                 HashSet::from([
@@ -82,16 +66,8 @@ impl AgentRole {
                 HashSet::new(),
             ),
             AgentRole::Reviewer => (
-                HashSet::from([
-                    "read".to_string(),
-                    "glob".to_string(),
-                    "grep".to_string(),
-                ]),
-                HashSet::from([
-                    "write".to_string(),
-                    "bash".to_string(),
-                    "edit".to_string(),
-                ]),
+                HashSet::from(["read".to_string(), "glob".to_string(), "grep".to_string()]),
+                HashSet::from(["write".to_string(), "bash".to_string(), "edit".to_string()]),
             ),
         }
     }

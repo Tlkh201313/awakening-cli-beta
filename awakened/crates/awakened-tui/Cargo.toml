@@ -18,3 +18,4 @@ serde.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 chrono.workspace = true
+sysinfo = "0.30"

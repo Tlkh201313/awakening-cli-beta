@@ -75,7 +75,7 @@ pub trait Agent: Send + Sync {
     /// Get agent info
     fn info(&self) -> AgentInfo {
         AgentInfo {
-            id: Uuid::nil(), // Manager assigns real ID
+            id: self.id(), // Use the stable ID from the implementor
             name: self.name().to_string(),
             agent_type: self.agent_type().to_string(),
             state: self.state(),

@@ -54,14 +54,12 @@ async fn create_pr_gh(
             .trim()
             .to_string();
 
-        Ok(ToolResult::success(format!("PR created: {}", pr_url))
-            .with_metadata(metadata))
+        Ok(ToolResult::success(format!("PR created: {}", pr_url)).with_metadata(metadata))
     } else {
-        Ok(ToolResult::error(format!(
-            "Failed to create PR via gh: {}",
-            stderr
-        ))
-        .with_metadata(metadata))
+        Ok(
+            ToolResult::error(format!("Failed to create PR via gh: {}", stderr))
+                .with_metadata(metadata),
+        )
     }
 }
 

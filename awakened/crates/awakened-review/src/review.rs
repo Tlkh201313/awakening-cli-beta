@@ -100,11 +100,7 @@ impl CodeReview {
             return 10.0;
         }
 
-        let penalty: f32 = self
-            .findings
-            .iter()
-            .map(|f| f.severity.weight())
-            .sum();
+        let penalty: f32 = self.findings.iter().map(|f| f.severity.weight()).sum();
 
         let score = 10.0 - penalty;
         score.max(0.0).min(10.0)
