@@ -1,9 +1,10 @@
+use std::sync::Arc;
+
 use anyhow::Result;
 use axum::{
     routing::{get, post},
     Router,
 };
-use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use awakened_core::Runtime;
@@ -15,19 +16,19 @@ use crate::session::ServerSession;
 pub type ServerState = Arc<RwLock<ServerInner>>;
 
 pub struct ServerInner {
-    pub runtime: Runtime,
+    pub runtime: Arc<Runtime>,
     pub sessions: Vec<ServerSession>,
 }
 
 /// HTTP server for remote client connections
 pub struct Server {
-    runtime: Runtime,
+    runtime: Arc<Runtime>,
     host: String,
     port: u16,
 }
 
 impl Server {
-    pub fn new(runtime: Runtime, host: String, port: u16) -> Self {
+    pub fn new(runtime: Arc<Runtime>, host: String, port: u16) -> Self {
         Self {
             runtime,
             host,
@@ -36,6 +37,8 @@ impl Server {
     }
 
     /// Start the server
+    /// Note: Takes ownership of self.runtime and moves it into the shared state.
+    /// The runtime is dropped when the server exits (either normally or via cancellation).
     pub async fn start(self) -> Result<()> {
         let state: ServerState = Arc::new(RwLock::new(ServerInner {
             runtime: self.runtime,
@@ -48,7 +51,7 @@ impl Server {
             .route("/sessions", post(handlers::create_session))
             .route("/sessions/{id}/turn", post(handlers::run_turn))
             .route("/sessions/{id}", get(handlers::get_session))
-            .with_state(state);
+            .with_state(state.clone());
 
         let addr = format!("{}:{}", self.host, self.port);
         tracing::info!("Server listening on {}", addr);

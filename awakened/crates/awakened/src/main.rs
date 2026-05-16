@@ -1,5 +1,6 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use std::sync::Arc;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use awakened_config::Config;
@@ -84,17 +85,25 @@ async fn main() -> Result<()> {
         Some(Commands::Server { port, host }) => {
             tracing::info!("Starting server on {}:{}", host, port);
             let runtime = Runtime::new(config).await?;
-            let server = Server::new(runtime, host, port);
+            let runtime = Arc::new(runtime);
+            let server = Server::new(runtime.clone(), host, port);
 
             tokio::select! {
                 result = server.start() => {
                     if let Err(e) = result {
                         tracing::error!("Server error: {}", e);
                     }
+                    // On clean exit, shutdown via the Arc that main.rs still holds
+                    tracing::info!("Server exited, shutting down");
+                    if let Err(e) = runtime.shutdown().await {
+                        tracing::warn!("Shutdown error: {}", e);
+                    }
                 }
                 _ = tokio::signal::ctrl_c() => {
                     tracing::info!("Server received Ctrl+C, shutting down");
-                    // Server owns Runtime; state is saved inside the future above
+                    if let Err(e) = runtime.shutdown().await {
+                        tracing::warn!("Shutdown error: {}", e);
+                    }
                 }
             }
         }
