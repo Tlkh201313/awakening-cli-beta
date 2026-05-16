@@ -1,0 +1,20 @@
+[package]
+name = "awakened-tui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Terminal user interface for AWAKENED"
+
+[dependencies]
+awakened-core = { path = "../awakened-core" }
+awakened-config = { path = "../awakened-config" }
+
+tokio.workspace = true
+ratatui.workspace = true
+crossterm.workspace = true
+serde.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+chrono.workspace = true

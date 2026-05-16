@@ -1,0 +1,25 @@
+[package]
+name = "awakened"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "AWAKENED CLI - High-performance agent framework entry point"
+
+[[bin]]
+name = "awakened"
+path = "src/main.rs"
+
+[dependencies]
+awakened-core = { path = "../awakened-core" }
+awakened-server = { path = "../awakened-server" }
+awakened-tui = { path = "../awakened-tui" }
+awakened-config = { path = "../awakened-config" }
+awakened-memory = { path = "../awakened-memory" }
+
+tokio.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

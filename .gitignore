@@ -1,0 +1,40 @@
+# Compiled Rust files
+debug/
+target/
+**/*.rs.bk
+*.pdb
+*.ilk
+*.exp
+*.lib
+
+# Node.js
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+env/
+venv/
+ENV/
+
+# OS/IDE
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Environment variables / secrets
+.env
+.env.local
+.env.*.local
+*.pem
+credentials.json
+
+# AI Assistant directories
+.opencode/
+.openclaude/

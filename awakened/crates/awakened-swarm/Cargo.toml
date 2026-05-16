@@ -1,0 +1,17 @@
+[package]
+name = "awakened-swarm"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["sync"] }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+async-channel.workspace = true
+chrono.workspace = true
+
+[features]
+default = []

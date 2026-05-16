@@ -1,0 +1,22 @@
+[package]
+name = "awakened-subagents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Subagent orchestration with isolated context windows, tool scoping, and specialized roles"
+
+[dependencies]
+awakened-tools = { path = "../awakened-tools" }
+awakened-perms = { path = "../awakened-perms" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+chrono.workspace = true

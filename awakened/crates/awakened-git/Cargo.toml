@@ -1,0 +1,20 @@
+[package]
+name = "awakened-git"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Git operations tool for AWAKENED — worktrees, PRs, diffs, and general git commands"
+
+[dependencies]
+awakened-tools = { path = "../awakened-tools" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+regex = "1"
+urlencoding.workspace = true

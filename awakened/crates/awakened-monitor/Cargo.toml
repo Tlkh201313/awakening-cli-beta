@@ -1,0 +1,19 @@
+[package]
+name = "awakened-monitor"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sysinfo = "0.33"
+num_cpus = "1.17"
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# jemalloc for memory efficiency (optional, enabled in release)
+tikv-jemallocator = { version = "0.6", optional = true }
+tikv-jemalloc-ctl = { version = "0.6", optional = true }
+
+[features]
+jemalloc = ["dep:tikv-jemallocator", "dep:tikv-jemalloc-ctl"]
+default = []

@@ -1,0 +1,23 @@
+[package]
+name = "awakened-plugins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Plugin registry and dynamic loading for AWAKENED"
+
+[dependencies]
+awakened-core = { path = "../awakened-core" }
+
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+libloading.workspace = true
+async-trait = "0.1"
+
+[features]
+dynamic = []

@@ -1,0 +1,20 @@
+[package]
+name = "awakened-skills"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Skill system for AWAKENED agents"
+
+[dependencies]
+awakened-core = { path = "../awakened-core" }
+awakened-tools = { path = "../awakened-tools" }
+
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+async-trait = "0.1"

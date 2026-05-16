@@ -1,0 +1,131 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/awakened",
+    "crates/awakened-core",
+    "crates/awakened-server",
+    "crates/awakened-tui",
+    "crates/awakened-skills",
+    "crates/awakened-agents",
+    "crates/awakened-tools",
+    "crates/awakened-plugins",
+    "crates/awakened-memory",
+    "crates/awakened-config",
+    "crates/awakened-llm",
+    "crates/awakened-mcp",
+    "crates/awakened-monitor",
+    "crates/awakened-provider",
+    "crates/awakened-swarm",
+    "crates/awakened-web",
+    "crates/awakened-git",
+    "crates/awakened-perms",
+    "crates/awakened-tasks",
+    "crates/awakened-subagents",
+    "crates/awakened-hooks",
+    "crates/awakened-lsp",
+    "crates/awakened-plan",
+    "crates/awakened-review",
+    "crates/awakened-checkpoints",
+    "crates/awakened-automem",
+    "crates/awakened-cron",
+    "crates/awakened-compact",
+    "crates/awakened-notebook",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+authors = ["AWAKENED Contributors"]
+license = "MIT"
+repository = "https://github.com/awakened-cli/awakened"
+
+[workspace.dependencies]
+# Async runtime
+tokio = { version = "1.36", features = ["full"] }
+tokio-util = "0.7"
+futures = "0.3"
+async-trait = "0.1"
+async-stream = "0.3"
+
+# TUI
+ratatui = "0.26"
+crossterm = "0.27"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# CLI
+clap = { version = "4.5", features = ["derive", "env"] }
+
+# Error handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# UUID
+uuid = { version = "1.7", features = ["v4", "serde"] }
+tempfile = "3.10"
+
+# Time
+chrono = { version = "0.4", features = ["serde"] }
+cron = "0.12"
+
+# Config
+toml = "0.8"
+dirs = "5.0"
+
+# Networking
+axum = "0.7"
+tower = "0.4"
+tower-http = { version = "0.5", features = ["trace"] }
+
+# HTTP client
+reqwest = { version = "0.12", features = ["json", "stream"] }
+
+# HTML to markdown
+html2md = "0.2"
+
+# URL encoding
+urlencoding = "2.1"
+
+# HTML entity decoding
+html-escape = "0.2"
+
+# Database
+rusqlite = { version = "0.31", features = ["bundled"] }
+
+# Plugin system
+libloading = "0.8"
+
+# Async channels
+async-channel = "2.2"
+
+# MCP (Model Context Protocol)
+rmcp = { version = "0.3", features = ["client", "transport-child-process", "transport-sse-client", "reqwest", "schemars"] }
+
+# Directory lookup
+directories = "5.0"
+
+# ArcSwap for lock-free config updates
+arc-swap = "1.7"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = "z"
+strip = "debuginfo"
+panic = "abort"
+
+[profile.release-fast]
+inherits = "release"
+lto = "thin"
+opt-level = 3
+strip = "none"
+
+[profile.dev]
+split-debuginfo = "unpacked"

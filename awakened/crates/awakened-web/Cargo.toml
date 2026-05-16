@@ -1,0 +1,22 @@
+[package]
+name = "awakened-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Web search and fetch tools for AWAKENED"
+
+[dependencies]
+awakened-tools = { path = "../awakened-tools" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+html2md.workspace = true
+urlencoding.workspace = true
+html-escape.workspace = true

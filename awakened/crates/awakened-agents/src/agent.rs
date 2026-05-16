@@ -1,0 +1,110 @@
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Agent lifecycle state
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum AgentState {
+    Idle,
+    Spawning,
+    Running,
+    Waiting,
+    Terminating,
+    Terminated,
+    Error(String),
+}
+
+/// Agent metadata
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentInfo {
+    pub id: Uuid,
+    pub name: String,
+    pub agent_type: String,
+    pub state: AgentState,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Agent error
+#[derive(Debug, thiserror::Error)]
+pub enum AgentError {
+    #[error("Agent not found: {0}")]
+    NotFound(String),
+
+    #[error("Agent already running: {0}")]
+    AlreadyRunning(String),
+
+    #[error("Spawn failed: {0}")]
+    SpawnFailed(String),
+
+    #[error("Communication failed: {0}")]
+    CommunicationFailed(String),
+
+    #[error("Termination failed: {0}")]
+    TerminationFailed(String),
+}
+
+/// Core trait for all agents
+#[async_trait::async_trait]
+pub trait Agent: Send + Sync {
+    /// Agent name
+    fn name(&self) -> &str;
+
+    /// Agent type identifier
+    fn agent_type(&self) -> &str;
+
+    /// Spawn the agent (start execution)
+    async fn spawn(&mut self) -> Result<()>;
+
+    /// Send a message to the agent and receive response
+    async fn communicate(&mut self, message: &str) -> Result<String>;
+
+    /// Terminate the agent
+    async fn terminate(&mut self) -> Result<()>;
+
+    /// Get agent ID (stable, implementor-provided)
+    fn id(&self) -> Uuid;
+
+    /// Get agent creation time (implementor-provided, defaults to now)
+    fn created_at(&self) -> chrono::DateTime<chrono::Utc> {
+        chrono::Utc::now()
+    }
+
+    /// Get current state
+    fn state(&self) -> AgentState;
+
+    /// Get agent info
+    fn info(&self) -> AgentInfo {
+        AgentInfo {
+            id: Uuid::nil(), // Manager assigns real ID
+            name: self.name().to_string(),
+            agent_type: self.agent_type().to_string(),
+            state: self.state(),
+            created_at: self.created_at(),
+        }
+    }
+}
+
+/// Boxed trait object for dynamic agent storage
+pub type BoxedAgent = Box<dyn Agent>;
+
+/// Message exchanged between agents
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentMessage {
+    pub id: Uuid,
+    pub from: String,
+    pub to: String,
+    pub content: String,
+    pub timestamp: chrono::DateTime<chrono::Utc>,
+}
+
+impl AgentMessage {
+    pub fn new(from: String, to: String, content: String) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            from,
+            to,
+            content,
+            timestamp: chrono::Utc::now(),
+        }
+    }
+}

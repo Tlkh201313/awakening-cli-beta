@@ -1,0 +1,21 @@
+[package]
+name = "awakened-lsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Language Server Protocol integration for AWAKENED"
+
+[dependencies]
+awakened-tools = { path = "../awakened-tools" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+tower-lsp = "0.20"
+tokio-util = "0.7"
+url = "2"
