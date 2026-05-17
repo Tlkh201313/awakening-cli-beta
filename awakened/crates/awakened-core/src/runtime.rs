@@ -1,14 +1,16 @@
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use awakened_config::{Config, SharedConfig};
+use awakened_config::{AwakeningProfile, Config, SharedConfig};
 use awakened_memory::{Memory, MemoryEntry, MemoryStore, MemoryType, Session};
 use awakened_provider::{
     AnthropicProvider, ChatRequest, Message, MessageRole, OpenAiCompatibleProvider, Provider,
-    ToolDefinition,
+    StreamChunk, ToolCall, ToolDefinition, UsageInfo,
 };
+use futures::StreamExt;
 use awakened_mcp::{McpManager, McpAdapterTool, McpConfig};
 use awakened_skills::{SkillContext, SkillRegistry};
 use awakened_subagents::{
@@ -21,7 +23,10 @@ use awakened_swarm::{
     registry::SwarmRegistry,
     tools::{CreateSwarmTool, ListSwarmsTool},
 };
-use awakened_tools::{ToolRegistry, ToolResult};
+use awakened_tools::{
+    BashExecTool, BrowserTool, FileEditTool, FileGlobTool, FileGrepTool, FileReadTool, FileWriteTool,
+    ToolRegistry, ToolResult, WebSearchTool,
+};
 use uuid::Uuid;
 
 use crate::error::CoreError;
@@ -51,17 +56,33 @@ pub trait MemoryProvider: Send + Sync {
     ) -> impl Future<Output = CoreResult<()>> + Send;
 }
 
-/// Resolve an API key: config field → env var → None
-fn resolve_api_key(config_key: &Option<String>, provider_id: &str) -> Option<String> {
+/// Resolve an API key: config field → `~/.awakening.json` agentModels → env var
+fn resolve_api_key(
+    config_key: &Option<String>,
+    provider_id: &str,
+    model: &str,
+    profile: &AwakeningProfile,
+) -> Option<String> {
     if let Some(k) = config_key {
-        if !k.is_empty() {
+        if !k.trim().is_empty() {
             return Some(k.clone());
+        }
+    }
+    if let Some(entry) = profile
+        .agent_models
+        .get(model)
+        .or_else(|| profile.agent_models.get(provider_id))
+    {
+        let k = entry.api_key.trim();
+        if !k.is_empty() {
+            return Some(entry.api_key.clone());
         }
     }
     let env_var = match provider_id {
         "anthropic" => "ANTHROPIC_API_KEY",
         "openai" => "OPENAI_API_KEY",
         "google" => "GOOGLE_API_KEY",
+        "gemini" => "GOOGLE_API_KEY",
         "groq" => "GROQ_API_KEY",
         "openrouter" => "OPENROUTER_API_KEY",
         "deepseek" => "DEEPSEEK_API_KEY",
@@ -76,17 +97,27 @@ fn resolve_api_key(config_key: &Option<String>, provider_id: &str) -> Option<Str
     std::env::var(env_var).ok()
 }
 
-/// Build a boxed LLM provider from config
+/// Build a boxed LLM provider from config + optional `~/.awakening.json` profile.
 fn make_provider(
     provider_id: &str,
     api_key: Option<String>,
     default_model: &str,
+    profile: &AwakeningProfile,
 ) -> CoreResult<Box<dyn Provider>> {
+    let entry = profile
+        .agent_models
+        .get(default_model)
+        .or_else(|| profile.agent_models.get(provider_id));
+
+    let override_base = entry
+        .map(|e| e.base_url.trim())
+        .filter(|s| !s.is_empty());
+
     match provider_id {
         "anthropic" => {
             let key = api_key.ok_or_else(|| {
                 CoreError::ConfigError(
-                    "Anthropic requires ANTHROPIC_API_KEY env var or [agent].api_key in config"
+                    "Anthropic requires ANTHROPIC_API_KEY env var, [agent].api_key, or ~/.awakening.json agentModels"
                         .to_string(),
                 )
             })?;
@@ -96,25 +127,30 @@ fn make_provider(
             )))
         }
         id => {
-            let base_url = match id {
-                "openai" => "https://api.openai.com/v1",
-                "google" => "https://generativelanguage.googleapis.com/v1beta/openai",
-                "groq" => "https://api.groq.com/openai/v1",
-                "openrouter" => "https://openrouter.ai/api/v1",
-                "deepseek" => "https://api.deepseek.com/v1",
-                "xai" => "https://api.x.ai/v1",
-                "mistral" => "https://api.mistral.ai/v1",
-                "together" => "https://api.together.xyz/v1",
-                "fireworks" => "https://api.fireworks.ai/inference/v1",
-                "cerebras" => "https://api.cerebras.ai/v1",
-                "deepinfra" => "https://api.deepinfra.com/v1/openai",
-                "ollama" | "lmstudio" => "http://localhost:11434/v1",
-                other => {
-                    return Err(CoreError::ConfigError(format!(
-                        "Unknown provider: '{}'. Supported: anthropic, openai, google, groq, openrouter, deepseek, xai, mistral, together, fireworks, cerebras, deepinfra, ollama",
-                        other
-                    )))
+            let base_url = if let Some(b) = override_base {
+                b.to_string()
+            } else {
+                match id {
+                    "openai" => "https://api.openai.com/v1",
+                    "google" | "gemini" => "https://generativelanguage.googleapis.com/v1beta/openai",
+                    "groq" => "https://api.groq.com/openai/v1",
+                    "openrouter" => "https://openrouter.ai/api/v1",
+                    "deepseek" => "https://api.deepseek.com/v1",
+                    "xai" => "https://api.x.ai/v1",
+                    "mistral" => "https://api.mistral.ai/v1",
+                    "together" => "https://api.together.xyz/v1",
+                    "fireworks" => "https://api.fireworks.ai/inference/v1",
+                    "cerebras" => "https://api.cerebras.ai/v1",
+                    "deepinfra" => "https://api.deepinfra.com/v1/openai",
+                    "ollama" | "lmstudio" => "http://localhost:11434/v1",
+                    other => {
+                        return Err(CoreError::ConfigError(format!(
+                            "Unknown provider: '{}'. Supported: anthropic, openai, google, gemini, groq, openrouter, deepseek, xai, mistral, together, fireworks, cerebras, deepinfra, ollama",
+                            other
+                        )))
+                    }
                 }
+                .to_string()
             };
             Ok(Box::new(OpenAiCompatibleProvider::new(
                 id,
@@ -151,6 +187,81 @@ fn emit_stream(
     }
 }
 
+/// Fold an LLM SSE stream into final assistant text + merged tool calls.
+async fn consume_provider_stream(
+    mut stream: std::pin::Pin<
+        Box<
+            dyn futures::stream::Stream<Item = awakened_provider::ProviderResult<StreamChunk>>
+                + Send,
+        >,
+    >,
+    ui_tx: Option<&tokio::sync::mpsc::UnboundedSender<TurnStreamMsg>>,
+) -> CoreResult<(String, String, Vec<ToolCall>, Option<UsageInfo>)> {
+    use std::collections::BTreeMap;
+
+    #[derive(Default, Clone)]
+    struct Part {
+        id: Option<String>,
+        name: Option<String>,
+        args: String,
+    }
+
+    let mut parts: BTreeMap<u32, Part> = BTreeMap::new();
+    let mut assistant_content = String::new();
+    let mut finish_reason = String::from("stop");
+    let mut usage_acc: Option<UsageInfo> = None;
+
+    while let Some(item) = stream.next().await {
+        let chunk = item.map_err(|e| CoreError::TurnFailed(format!("LLM stream failed: {}", e)))?;
+        if let Some(u) = chunk.usage.clone() {
+            usage_acc = Some(u);
+        }
+        for choice in chunk.choices {
+            if let Some(ref c) = choice.delta.content {
+                if !c.is_empty() {
+                    assistant_content.push_str(c);
+                    emit_stream(ui_tx, TurnUiEvent::AssistantDelta(c.clone()));
+                }
+            }
+            if let Some(ref tcs) = choice.delta.tool_calls {
+                for tc in tcs {
+                    let entry = parts.entry(tc.index).or_default();
+                    if let Some(ref id) = tc.id {
+                        entry.id = Some(id.clone());
+                    }
+                    if let Some(ref f) = tc.function {
+                        if let Some(ref n) = f.name {
+                            entry.name = Some(n.clone());
+                        }
+                        if let Some(ref a) = f.arguments {
+                            entry.args.push_str(a);
+                        }
+                    }
+                }
+            }
+            if let Some(fr) = choice.finish_reason {
+                if !fr.is_empty() {
+                    finish_reason = fr;
+                }
+            }
+        }
+    }
+
+    let raw_calls: Vec<ToolCall> = parts
+        .into_iter()
+        .map(|(_, p)| ToolCall {
+            id: p
+                .id
+                .unwrap_or_else(|| Uuid::new_v4().to_string()),
+            name: p.name.unwrap_or_default(),
+            arguments: p.args,
+        })
+        .filter(|t| !t.name.is_empty())
+        .collect();
+
+    Ok((assistant_content, finish_reason, raw_calls, usage_acc))
+}
+
 /// Main agent runtime — orchestrates the ReAct agentic turn loop
 pub struct Runtime {
     config: Arc<Config>,
@@ -166,6 +277,8 @@ pub struct Runtime {
     current_memory: Arc<RwLock<Memory>>,
     /// Conversation history — persists across turns within a session
     message_history: Arc<tokio::sync::Mutex<Vec<Message>>>,
+    /// Optional model override for this process (TUI `/model`).
+    model_override: Arc<RwLock<Option<String>>>,
 }
 
 impl Runtime {
@@ -180,12 +293,31 @@ impl Runtime {
             .await
             .map_err(|e| CoreError::MemoryError(e.to_string()))?;
 
-        let provider_id = config.agent.provider.clone();
-        let api_key = resolve_api_key(&config.agent.api_key, &provider_id);
-        let provider = make_provider(&provider_id, api_key, &config.agent.model)?;
+        let profile = AwakeningProfile::load_default().unwrap_or_default();
+
+        let provider_id_trim = config.agent.provider.trim();
+        let provider_id = if provider_id_trim.is_empty() {
+            profile
+                .default_provider
+                .clone()
+                .unwrap_or_else(|| "anthropic".to_string())
+        } else {
+            provider_id_trim.to_string()
+        };
+
+        let api_key = resolve_api_key(
+            &config.agent.api_key,
+            &provider_id,
+            &config.agent.model,
+            &profile,
+        );
+        let provider = make_provider(&provider_id, api_key, &config.agent.model, &profile)?;
 
         let max_agents = config.agent.max_concurrent_agents;
         let subagents = Arc::new(SubAgentSpawner::with_max_concurrent(max_agents));
+
+        let workspace_root =
+            std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
 
         let runtime = Self {
             provider: Arc::from(provider),
@@ -199,6 +331,7 @@ impl Runtime {
             current_session: Arc::new(RwLock::new(None)),
             current_memory: Arc::new(RwLock::new(Memory::new(1000))),
             message_history: Arc::new(tokio::sync::Mutex::new(Vec::new())),
+            model_override: Arc::new(RwLock::new(None)),
         };
 
         // Register SubAgent Tools
@@ -212,6 +345,15 @@ impl Runtime {
             
             tools.register(Box::new(CreateSwarmTool { registry: runtime.swarm_registry.clone() }));
             tools.register(Box::new(ListSwarmsTool { registry: runtime.swarm_registry.clone() }));
+
+            tools.register(Box::new(BashExecTool::new(vec![workspace_root.clone()])));
+            tools.register(Box::new(FileReadTool::new(workspace_root.clone())));
+            tools.register(Box::new(FileWriteTool::new(workspace_root.clone())));
+            tools.register(Box::new(FileGrepTool::new(workspace_root.clone())));
+            tools.register(Box::new(FileGlobTool::new(workspace_root.clone())));
+            tools.register(Box::new(FileEditTool::new(workspace_root.clone())));
+            tools.register(Box::new(WebSearchTool));
+            tools.register(Box::new(BrowserTool));
         }
 
         // Start Orchestrator Task for Sub-Agents
@@ -250,6 +392,26 @@ impl Runtime {
     /// Get the configuration
     pub fn config(&self) -> &Arc<Config> {
         &self.config
+    }
+
+    fn effective_model(&self) -> String {
+        self.model_override
+            .read()
+            .ok()
+            .and_then(|r| r.clone())
+            .unwrap_or_else(|| self.config.agent.model.clone())
+    }
+
+    /// Override the model for subsequent turns (in-process; does not rewrite config files).
+    pub fn set_session_model(&self, model: Option<String>) {
+        if let Ok(mut g) = self.model_override.write() {
+            *g = model;
+        }
+    }
+
+    /// Active model id (config default or session override).
+    pub fn active_model(&self) -> String {
+        self.effective_model()
     }
 
     /// Get the tool registry
@@ -486,7 +648,7 @@ impl Runtime {
         stream: Option<&tokio::sync::mpsc::UnboundedSender<TurnStreamMsg>>,
     ) -> CoreResult<TurnResponse> {
         let tools = self.snapshot_tool_definitions().await;
-        let model = self.config.agent.model.clone();
+        let model = self.effective_model();
         let max_tokens = self.config.agent.max_tokens;
         let temperature = self.config.agent.temperature as f64;
 
@@ -507,22 +669,27 @@ impl Runtime {
 
             tracing::debug!("LLM call (iteration {}/{})", iteration, MAX_TURN_ITERATIONS);
 
-            let response = self
+            let provider_stream = self
                 .provider
-                .chat(chat_req)
+                .chat_stream(chat_req)
                 .await
-                .map_err(|e| CoreError::TurnFailed(format!("LLM call failed: {}", e)))?;
+                .map_err(|e| CoreError::TurnFailed(format!("LLM stream failed: {}", e)))?;
+            let boxed = Box::pin(provider_stream);
+            let (content, finish_reason, raw_calls, usage) =
+                consume_provider_stream(boxed, stream).await?;
 
-            let choice = response
-                .choices
-                .into_iter()
-                .next()
-                .ok_or_else(|| CoreError::TurnFailed("LLM returned no choices".to_string()))?;
+            if let Some(u) = usage {
+                emit_stream(
+                    stream,
+                    TurnUiEvent::Usage {
+                        prompt_tokens: u.prompt_tokens,
+                        completion_tokens: u.completion_tokens,
+                        total_tokens: u.total_tokens,
+                    },
+                );
+            }
 
-            let finish_reason = choice.finish_reason.as_deref().unwrap_or("stop");
-            let content = choice.message.content.clone();
-            let raw_calls = choice.message.tool_calls.clone().unwrap_or_default();
-
+            let finish_reason = finish_reason.as_str();
             tracing::debug!(
                 "finish_reason={}, content_len={}, tool_calls={}",
                 finish_reason,
@@ -531,16 +698,14 @@ impl Runtime {
             );
 
             // No tool calls → final answer
-            if raw_calls.is_empty()
-                || matches!(finish_reason, "stop" | "end_turn" | "length" | "max_tokens")
-            {
-                if !content.is_empty() {
+            if raw_calls.is_empty() {
+                if stream.is_none() && !content.is_empty() {
                     emit_stream(stream, TurnUiEvent::AssistantDelta(content.clone()));
                 }
                 return Ok(TurnResponse::new(content));
             }
 
-            if !content.is_empty() {
+            if stream.is_none() && !content.is_empty() {
                 emit_stream(stream, TurnUiEvent::AssistantDelta(content.clone()));
             }
 

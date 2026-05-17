@@ -38,3 +38,6 @@ credentials.json
 # AI Assistant directories
 .opencode/
 .openclaude/
+
+# Windows reserved name (PowerShell `> nul` mistake creates this file)
+nul

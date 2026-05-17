@@ -35,7 +35,7 @@ pub fn render_slash_palette(f: &mut Frame, screen: Rect, filter: &str, selected:
                 Style::default().fg(theme::FG_PRIMARY)
             };
             let line = Line::from(vec![
-                Span::styled(format!(" {:12} ", cmd.label()), style),
+                Span::styled(format!(" {:18} ", cmd.label()), style),
                 Span::styled(desc, Style::default().fg(theme::FG_SECONDARY)),
             ]);
             ListItem::new(line)

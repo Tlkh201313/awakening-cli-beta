@@ -50,6 +50,24 @@ pub struct App {
     pub tool_count: usize,
     /// MCP servers loaded (best-effort display)
     pub mcp_server_count: usize,
+    /// Session token totals (best-effort from provider usage events).
+    pub session_prompt_tokens: u64,
+    pub session_completion_tokens: u64,
+    pub session_total_tokens: u64,
+    /// Status bar model override (set via `/model`).
+    pub status_bar_model: Option<String>,
+    pub show_model_picker: bool,
+    pub model_picker_index: usize,
+    pub model_picker_filter: String,
+    pub model_picker_candidates: Vec<String>,
+    pub show_provider_wizard: bool,
+    pub provider_wizard_step: u8,
+    pub provider_wizard_choice: usize,
+    /// Permission modal (stub — wired from `/permissions`).
+    pub show_permission_dialog: bool,
+    pub permission_tool: String,
+    pub permission_summary: String,
+    pub permission_selected: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -95,7 +113,38 @@ impl App {
             slash_filter: String::new(),
             tool_count: 0,
             mcp_server_count: 0,
+            session_prompt_tokens: 0,
+            session_completion_tokens: 0,
+            session_total_tokens: 0,
+            status_bar_model: None,
+            show_model_picker: false,
+            model_picker_index: 0,
+            model_picker_filter: String::new(),
+            model_picker_candidates: Vec::new(),
+            show_provider_wizard: false,
+            provider_wizard_step: 0,
+            provider_wizard_choice: 0,
+            show_permission_dialog: false,
+            permission_tool: String::new(),
+            permission_summary: String::new(),
+            permission_selected: 0,
         }
+    }
+
+    pub fn clear(&mut self) {
+        self.messages.clear();
+        self.scroll = 0;
+    }
+
+    pub fn open_permission_preview(&mut self) {
+        self.show_permission_dialog = true;
+        self.permission_tool = "Bash".into();
+        self.permission_summary = "rm -rf ./build".into();
+        self.permission_selected = 0;
+    }
+
+    pub fn close_permission(&mut self) {
+        self.show_permission_dialog = false;
     }
 
     pub fn add_message(&mut self, role: String, content: String, is_user: bool) {
@@ -173,9 +222,33 @@ impl App {
         }
     }
 
-    pub fn clear(&mut self) {
-        self.messages.clear();
-        self.scroll = 0;
+    pub fn open_model_picker(&mut self, models: Vec<String>) {
+        self.model_picker_candidates = models;
+        self.model_picker_filter.clear();
+        self.model_picker_index = 0;
+        self.show_model_picker = true;
+    }
+
+    pub fn filtered_model_indices(&self) -> Vec<usize> {
+        let f = self.model_picker_filter.to_lowercase();
+        self.model_picker_candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| f.is_empty() || m.to_lowercase().contains(&f))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    pub fn selected_model_id(&self) -> Option<String> {
+        let idxs = self.filtered_model_indices();
+        let pick = idxs.get(self.model_picker_index).copied()?;
+        self.model_picker_candidates.get(pick).cloned()
+    }
+
+    pub fn record_usage(&mut self, prompt: u32, completion: u32, total: u32) {
+        self.session_prompt_tokens += u64::from(prompt);
+        self.session_completion_tokens += u64::from(completion);
+        self.session_total_tokens += u64::from(total);
     }
 
     pub fn set_status(&mut self, msg: String) {

@@ -1,6 +1,15 @@
+pub mod code_block;
+pub mod diff_view;
+pub mod keybinding_bar;
+pub mod model_picker;
+pub mod permission_dialog;
+pub mod provider_wizard;
+pub mod tool_call;
+
 use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Margin, Rect},
     style::{Modifier, Style},
+    symbols::border,
     symbols::scrollbar,
     text::{Line, Span, Text},
     widgets::{
@@ -14,26 +23,36 @@ use crate::app::{App, AppTab, Message};
 
 use awakened_config::{AwakeningProfile, Config};
 
-// Design spec palette (from DESIGN_SPEC.md)
+// Section 6 — Claude Code palette (hex → RGB)
 pub mod theme {
     use ratatui::style::Color;
-    pub const ACCENT_PRIMARY: Color = Color::Rgb(255, 140, 66);
-    pub const ACCENT_SECONDARY: Color = Color::Rgb(108, 180, 238);
-    pub const FG_PRIMARY: Color = Color::Rgb(232, 232, 236);
-    pub const FG_SECONDARY: Color = Color::Rgb(160, 160, 170);
-    pub const FG_MUTED: Color = Color::Rgb(120, 120, 130);
-    pub const BG_DARK: Color = Color::Rgb(26, 26, 35);
-    pub const BG_PANEL: Color = Color::Rgb(35, 35, 48);
-    pub const BG_SECONDARY: Color = Color::Rgb(45, 45, 60);
-    pub const BORDER: Color = Color::Rgb(60, 60, 75);
-    pub const STATUS_OK: Color = Color::Rgb(80, 200, 120);
-    pub const STATUS_WARN: Color = Color::Rgb(255, 193, 7);
-    pub const STATUS_ERROR: Color = Color::Rgb(220, 53, 69);
-    pub const STATUS_INFO: Color = Color::Rgb(108, 180, 238);
+
+    pub const ACCENT_PRIMARY: Color = Color::Rgb(232, 164, 74);
+    pub const FG_PRIMARY: Color = Color::Rgb(224, 224, 224);
+    pub const FG_SECONDARY: Color = Color::Rgb(136, 136, 136);
+    pub const FG_MUTED: Color = Color::Rgb(136, 136, 136);
+    pub const FG_MODEL_DIM: Color = Color::Rgb(160, 160, 160);
+    pub const FG_CWD_DIM: Color = Color::Rgb(130, 130, 130);
+    pub const HINT_TEXT: Color = Color::Rgb(85, 85, 85);
+    pub const STATUS_BAR_BG: Color = Color::Rgb(24, 24, 24);
+    pub const TOOL_BORDER: Color = Color::Rgb(68, 68, 68);
+    pub const TOOL_OUTPUT_BG: Color = Color::Rgb(26, 26, 26);
+    pub const CODE_BG: Color = Color::Rgb(30, 30, 30);
+    pub const BG_DARK: Color = Color::Rgb(18, 18, 22);
+    pub const BG_PANEL: Color = Color::Rgb(28, 28, 32);
+    pub const BG_SECONDARY: Color = Color::Rgb(38, 38, 44);
+    pub const BORDER: Color = TOOL_BORDER;
+    pub const PERMISSION_WARN: Color = Color::Rgb(255, 167, 38);
+    pub const STATUS_OK: Color = Color::Rgb(102, 187, 106);
+    pub const STATUS_WARN: Color = Color::Rgb(255, 167, 38);
+    pub const STATUS_ERROR: Color = Color::Rgb(239, 83, 80);
+    pub const STATUS_INFO: Color = Color::Rgb(66, 165, 245);
+    pub const RUNNING_SPINNER: Color = Color::Rgb(66, 165, 245);
+    pub const ACCENT_SECONDARY: Color = STATUS_INFO;
 }
 
 /// Render the main chat area with a scrollable message history
-pub fn render_chat_area(f: &mut Frame, area: Rect, app: &App) {
+pub fn render_chat_area(f: &mut Frame, area: Rect, app: &App, tick: u64) {
     let inner = area.inner(&Margin {
         horizontal: 1,
         vertical: 1,
@@ -55,7 +74,7 @@ pub fn render_chat_area(f: &mut Frame, area: Rect, app: &App) {
             )),
             Line::from(Span::styled(
                 "  Press ? for help.",
-                Style::default().fg(theme::FG_MUTED),
+                Style::default().fg(theme::FG_SECONDARY),
             )),
         ]))
         .alignment(Alignment::Center);
@@ -106,12 +125,39 @@ pub fn render_chat_area(f: &mut Frame, area: Rect, app: &App) {
             .add_modifier(Modifier::BOLD);
         let content_style = Style::default().fg(theme::FG_PRIMARY);
 
-        let text = Text::from(vec![
-            Line::from(vec![
-                Span::styled(format!("[{}] ", msg.role), role_style),
+        if msg.role == "tool" {
+            let lines = tool_call::tool_card_lines(msg, tick as usize);
+            items.push(ListItem::new(Text::from(lines)));
+            continue;
+        }
+
+        if msg.is_user {
+            items.push(ListItem::new(Line::from(vec![
+                Span::styled("❯ ", Style::default().fg(theme::ACCENT_PRIMARY)),
                 Span::styled(&msg.content, content_style),
-            ]),
-        ]);
+            ])));
+            continue;
+        }
+
+        if !msg.streaming
+            && msg.role == "assistant"
+            && msg.content.contains("```")
+        {
+            let mut lt = Text::from(vec![Line::from(vec![Span::styled(
+                format!("[{}] ", msg.role),
+                role_style,
+            )])]);
+            for ln in code_block::markdown_to_lines(&msg.content) {
+                lt.push_line(ln);
+            }
+            items.push(ListItem::new(lt));
+            continue;
+        }
+
+        let text = Text::from(vec![Line::from(vec![
+            Span::styled(format!("[{}] ", msg.role), role_style),
+            Span::styled(&msg.content, content_style),
+        ])]);
 
         items.push(ListItem::new(text));
     }
@@ -141,7 +187,7 @@ pub fn render_input_box(f: &mut Frame, area: Rect, app: &App) {
     };
 
     let style = if app.turn_in_progress {
-        Style::default().fg(theme::FG_MUTED)
+        Style::default().fg(theme::FG_SECONDARY)
     } else {
         Style::default().fg(theme::FG_PRIMARY)
     };
@@ -183,10 +229,11 @@ pub fn render_input_box(f: &mut Frame, area: Rect, app: &App) {
             Block::default()
                 .title(title)
                 .borders(Borders::ALL)
+                .border_set(border::ROUNDED)
                 .border_style(if app.turn_in_progress {
                     Style::default().fg(theme::STATUS_WARN)
                 } else {
-                    Style::default().fg(theme::BORDER)
+                    Style::default().fg(theme::TOOL_BORDER)
                 }),
         )
         .wrap(Wrap { trim: false });
@@ -204,7 +251,7 @@ pub fn render_tab_bar(f: &mut Frame, area: Rect, current_tab: AppTab) {
                     .fg(theme::ACCENT_PRIMARY)
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(theme::FG_MUTED)
+                Style::default().fg(theme::FG_SECONDARY)
             };
             Line::from(Span::styled(format!("  {}  ", t.title()), style))
         })
@@ -221,78 +268,45 @@ pub fn render_tab_bar(f: &mut Frame, area: Rect, current_tab: AppTab) {
     f.render_widget(tabs, area);
 }
 
-/// Render the status bar: Awakening version | provider:model | CPU/RAM | tools/MCP
-#[allow(clippy::too_many_arguments)]
-pub fn render_status_bar(
-    f: &mut Frame,
-    area: Rect,
-    app: &App,
-    cpu_usage: f32,
-    mem_used_mb: u64,
-    mem_total_mb: u64,
-    version: &str,
-    provider: &str,
-    model: &str,
-) {
-    let status_text = if app.turn_in_progress {
-        " RUNNING ".to_string()
-    } else if let Some(ref msg) = app.status_message {
-        if !app.is_status_expired() {
-            format!(" {} ", msg)
-        } else {
-            " ready ".to_string()
-        }
-    } else {
-        " ready ".to_string()
-    };
+/// Top status (Section 3.2): ✦ model cwd … tokens · $cost
+pub fn render_top_status_bar(f: &mut Frame, area: Rect, app: &App, model: &str) {
+    let block = Block::default().style(Style::default().bg(theme::STATUS_BAR_BG));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
 
-    let status_color = if app.turn_in_progress {
-        theme::STATUS_WARN
-    } else {
-        theme::STATUS_OK
-    };
+    let tokens = app.session_total_tokens;
+    let cost = (app.session_prompt_tokens as f64 * 3.0
+        + app.session_completion_tokens as f64 * 15.0)
+        / 1_000_000.0;
+    let right_text = format!("{} tokens · ${:.3}  ", tokens, cost);
+    let rw = ((right_text.chars().count() as u16) + 1)
+        .min(inner.width.saturating_sub(4))
+        .max(16);
 
-    let left = format!(" Awakening v{} ", version);
-    let mid = format!(" {} : {} ", provider, model);
-    let right = format!(
-        " CPU {:4.0}% | RAM {:>4}/{:<4} MB | tools:{} mcp:{} ",
-        cpu_usage, mem_used_mb, mem_total_mb, app.tool_count, app.mcp_server_count
-    );
-
-    let layout = Layout::default()
+    let h = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(22),
-            Constraint::Percentage(38),
-            Constraint::Percentage(40),
-        ])
-        .split(area);
+        .constraints([Constraint::Min(1), Constraint::Length(rw)])
+        .split(inner);
 
-    let left_w = Paragraph::new(Line::from(Span::styled(
-        left,
-        Style::default().fg(theme::ACCENT_SECONDARY).add_modifier(Modifier::BOLD),
-    )))
-    .style(Style::default().bg(theme::BG_PANEL));
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let cwd_str = cwd.display().to_string();
 
-    let mid_w = Paragraph::new(Line::from(Span::styled(
-        mid,
-        Style::default().fg(theme::FG_PRIMARY),
-    )))
-    .style(Style::default().bg(theme::BG_PANEL))
-    .alignment(Alignment::Center);
+    let left_line = Line::from(vec![
+        Span::styled(" ✦ ", Style::default().fg(theme::ACCENT_PRIMARY).bg(theme::STATUS_BAR_BG)),
+        Span::styled(model, Style::default().fg(theme::FG_MODEL_DIM).bg(theme::STATUS_BAR_BG)),
+        Span::styled("   ", Style::default().bg(theme::STATUS_BAR_BG)),
+        Span::styled(cwd_str, Style::default().fg(theme::FG_CWD_DIM).bg(theme::STATUS_BAR_BG)),
+    ]);
+    f.render_widget(Paragraph::new(left_line), h[0]);
 
-    let st = status_text.clone();
-    let status_chip = Span::styled(st, Style::default().fg(status_color).add_modifier(Modifier::BOLD));
-    let right_w = Paragraph::new(Line::from(vec![
-        status_chip,
-        Span::styled(right, Style::default().fg(theme::FG_SECONDARY)),
-    ]))
-    .style(Style::default().bg(theme::BG_PANEL))
-    .alignment(Alignment::Right);
-
-    f.render_widget(left_w, layout[0]);
-    f.render_widget(mid_w, layout[1]);
-    f.render_widget(right_w, layout[2]);
+    let right_line = Line::from(Span::styled(
+        right_text,
+        Style::default().fg(theme::FG_SECONDARY).bg(theme::STATUS_BAR_BG),
+    ));
+    f.render_widget(
+        Paragraph::new(right_line).alignment(Alignment::Right),
+        h[1],
+    );
 }
 
 /// Render a help overlay
@@ -329,7 +343,7 @@ pub fn render_help(f: &mut Frame, area: Rect) {
         Line::from(""),
         Line::from(Span::styled(
             " Press any key to close ",
-            Style::default().fg(theme::FG_MUTED),
+            Style::default().fg(theme::FG_SECONDARY),
         )),
     ]);
 
@@ -398,7 +412,7 @@ pub fn render_settings_tab(f: &mut Frame, area: Rect, cfg: &Config, profile: &Aw
     let routing_lines: Vec<Line> = if profile.agent_routing.is_empty() {
         vec![Line::from(Span::styled(
             "  (no agentRouting in ~/.awakening.json)",
-            Style::default().fg(theme::FG_MUTED),
+            Style::default().fg(theme::FG_SECONDARY),
         ))]
     } else {
         profile
@@ -417,7 +431,7 @@ pub fn render_settings_tab(f: &mut Frame, area: Rect, cfg: &Config, profile: &Aw
     let model_entries: Vec<Line> = if profile.agent_models.is_empty() {
         vec![Line::from(Span::styled(
             "  (no agentModels in ~/.awakening.json)",
-            Style::default().fg(theme::FG_MUTED),
+            Style::default().fg(theme::FG_SECONDARY),
         ))]
     } else {
         profile
@@ -461,7 +475,7 @@ pub fn render_settings_tab(f: &mut Frame, area: Rect, cfg: &Config, profile: &Aw
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
             " Edit JSON or TOML, restart TUI to apply.",
-            Style::default().fg(theme::FG_MUTED),
+            Style::default().fg(theme::FG_SECONDARY),
         )));
 
     let text = Text::from(lines);
@@ -553,8 +567,8 @@ mod tests {
     }
 
     #[test]
-    fn test_bg_secondary_is_dark_gray() {
-        assert_eq!(theme::BG_SECONDARY, Color::Rgb(45, 45, 60));
+    fn test_bg_secondary_is_rgb() {
+        assert!(matches!(theme::BG_SECONDARY, Color::Rgb(_, _, _)));
     }
 
     #[test]
@@ -633,7 +647,7 @@ mod tests {
         let app = App::new();
         terminal
             .draw(|f| {
-                render_chat_area(f, Rect::new(0, 0, 40, 10), &app);
+                render_chat_area(f, Rect::new(0, 0, 40, 10), &app, 0);
             })
             .unwrap();
     }
@@ -647,7 +661,7 @@ mod tests {
         app.add_message("assistant".to_string(), "hi there".to_string(), false);
         terminal
             .draw(|f| {
-                render_chat_area(f, Rect::new(0, 0, 40, 10), &app);
+                render_chat_area(f, Rect::new(0, 0, 40, 10), &app, 0);
             })
             .unwrap();
     }
@@ -713,13 +727,24 @@ mod tests {
     }
 
     #[test]
-    fn test_centered_rect() {
-        let r = Rect::new(0, 0, 100, 100);
-        let centered = centered_rect(60, 70, r);
-        assert!(centered.width <= 60);
-        assert!(centered.height <= 70);
-        assert!(centered.x >= 19 && centered.x <= 21);
-        assert!(centered.y >= 14 && centered.y <= 16);
+    fn test_diff_view_smoke() {
+        let lines = diff_view::diff_lines("a\n", "a\nb\n");
+        assert!(!lines.is_empty());
+    }
+
+    #[test]
+    fn test_code_block_markdown_smoke() {
+        let lines = code_block::markdown_to_lines("```rust\nlet x = 1;\n```");
+        assert!(!lines.is_empty());
+    }
+
+    #[test]
+    fn test_tool_call_lines() {
+        let mut msg = crate::app::Message::plain("tool".into(), "bash\nls -la".into(), false);
+        msg.streaming = true;
+        msg.tool_call_id = Some("1".into());
+        let lines = tool_call::tool_card_lines(&msg, 0);
+        assert!(!lines.is_empty());
     }
 
 

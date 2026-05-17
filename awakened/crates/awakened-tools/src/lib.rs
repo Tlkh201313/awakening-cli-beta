@@ -1,11 +1,21 @@
 pub mod bash_exec;
+pub mod browser_tool;
+pub mod file_edit;
+pub mod file_glob;
+pub mod file_grep;
 pub mod file_read;
 pub mod file_write;
 pub mod registry;
 pub mod tool;
+pub mod web_search;
 
 pub use bash_exec::BashExecTool;
+pub use browser_tool::BrowserTool;
+pub use file_edit::FileEditTool;
+pub use file_glob::FileGlobTool;
+pub use file_grep::FileGrepTool;
 pub use file_read::FileReadTool;
 pub use file_write::FileWriteTool;
 pub use registry::ToolRegistry;
+pub use web_search::WebSearchTool;
 pub use tool::{Tool, ToolError, ToolParam, ToolParamType, ToolResult};

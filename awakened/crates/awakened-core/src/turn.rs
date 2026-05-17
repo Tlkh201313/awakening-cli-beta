@@ -6,6 +6,12 @@ use uuid::Uuid;
 #[derive(Debug, Clone)]
 pub enum TurnUiEvent {
     AssistantDelta(String),
+    /// Latest usage from the provider for this LLM call (may update each iteration).
+    Usage {
+        prompt_tokens: u32,
+        completion_tokens: u32,
+        total_tokens: u32,
+    },
     ToolStart {
         id: String,
         name: String,

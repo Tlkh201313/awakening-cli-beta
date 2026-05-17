@@ -9,7 +9,6 @@ use crossterm::{
 };
 use ratatui::{
     backend::CrosstermBackend,
-    layout::{Constraint, Direction, Layout},
     Terminal,
 };
 use std::io;
@@ -51,6 +50,8 @@ pub struct Tui {
     pending_rx: Option<mpsc::UnboundedReceiver<TurnStreamMsg>>,
     input_rx: Option<mpsc::UnboundedReceiver<Event>>,
     sys: System,
+    /// Monotonic counter for spinner / lightweight animations.
+    ui_tick: u64,
 }
 
 impl Tui {
@@ -66,6 +67,7 @@ impl Tui {
             pending_rx: None,
             input_rx: None,
             sys,
+            ui_tick: 0,
         })
     }
 
@@ -109,8 +111,16 @@ impl Tui {
         let mut terminal = Terminal::new(backend)?;
 
         let mut app = App::new();
+        if let Ok(msgs) = crate::sessions::load_default() {
+            if !msgs.is_empty() {
+                app.messages = msgs;
+                app.scroll_to_bottom();
+            }
+        }
 
         let result = self.event_loop(&mut terminal, &mut app).await;
+
+        let _ = crate::sessions::save_default(&app.messages);
 
         disable_raw_mode().ok();
         let _ = execute!(
@@ -135,6 +145,7 @@ impl Tui {
         let mut sys_accum = Duration::ZERO;
 
         loop {
+            self.ui_tick = self.ui_tick.wrapping_add(1);
             tick.tick().await;
 
             // Drain crossterm input (non-blocking)
@@ -209,6 +220,13 @@ impl Tui {
             }) => {
                 app.finalize_tool_card(&id, ok, &output_preview);
             }
+            TurnStreamMsg::Ui(TurnUiEvent::Usage {
+                prompt_tokens,
+                completion_tokens,
+                total_tokens,
+            }) => {
+                app.record_usage(prompt_tokens, completion_tokens, total_tokens);
+            }
             TurnStreamMsg::Finished(Ok(s)) => {
                 app.finalize_assistant_turn(&s);
                 app.set_status("Turn completed".to_string());
@@ -229,54 +247,60 @@ impl Tui {
     ) -> Result<()> {
         let cfg = &*self.config;
         let profile = &self.profile;
-        let version = env!("CARGO_PKG_VERSION");
-        let provider = cfg.agent.provider.as_str();
-        let model = cfg.agent.model.as_str();
+        let model = app
+            .status_bar_model
+            .as_deref()
+            .unwrap_or(cfg.agent.model.as_str());
 
+        let tick = self.ui_tick;
         terminal.draw(|f| {
             let size = f.size();
-            let outer = Layout::default()
-                .direction(Direction::Vertical)
-                .constraints([
-                    Constraint::Length(1),
-                    Constraint::Min(3),
-                    Constraint::Length(3),
-                    Constraint::Length(1),
-                ])
-                .split(size);
+            let root = crate::layout::split_root(size);
 
-            widgets::render_tab_bar(f, outer[0], app.current_tab);
+            widgets::render_top_status_bar(f, root.status, app, model);
 
-            let content_area = outer[1];
+            widgets::render_tab_bar(f, root.tabs, app.current_tab);
+
             match app.current_tab {
-                AppTab::Chat => widgets::render_chat_area(f, content_area, app),
-                AppTab::Settings => widgets::render_settings_tab(f, content_area, cfg, profile),
+                AppTab::Chat => widgets::render_chat_area(f, root.transcript, app, tick),
+                AppTab::Settings => widgets::render_settings_tab(f, root.transcript, cfg, profile),
             }
 
             if app.current_tab == AppTab::Chat {
-                widgets::render_input_box(f, outer[2], app);
+                widgets::render_input_box(f, root.input, app);
+            } else {
+                f.render_widget(
+                    ratatui::widgets::Paragraph::new("(Settings — switch to Chat tab for input)")
+                        .style(
+                            ratatui::style::Style::default()
+                                .fg(crate::widgets::theme::FG_SECONDARY),
+                        ),
+                    root.input,
+                );
             }
 
-            let cpu_usage = self.sys.global_cpu_info().cpu_usage();
-            let mem_used_mb = self.sys.used_memory() / 1_048_576;
-            let mem_total_mb = self.sys.total_memory() / 1_048_576;
-            widgets::render_status_bar(
-                f,
-                outer[3],
-                app,
-                cpu_usage,
-                mem_used_mb,
-                mem_total_mb,
-                version,
-                provider,
-                model,
-            );
+            widgets::keybinding_bar::render(f, root.hints, app);
 
             if app.show_help {
                 widgets::render_help(f, size);
             }
+            if app.show_model_picker {
+                widgets::model_picker::render(f, size, app);
+            }
+            if app.show_provider_wizard {
+                widgets::provider_wizard::render(
+                    f,
+                    size,
+                    profile,
+                    app.provider_wizard_step,
+                    app.provider_wizard_choice,
+                );
+            }
             if app.show_slash_palette {
                 palette::render_slash_palette(f, size, &app.slash_filter, app.slash_palette_index);
+            }
+            if app.show_permission_dialog {
+                widgets::permission_dialog::render(f, size, app);
             }
         })?;
         Ok(())
@@ -290,6 +314,15 @@ impl Tui {
     ) -> Result<bool> {
         match event {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
+                if app.show_permission_dialog {
+                    return Ok(self.handle_permission_keys(app, key).await?);
+                }
+                if app.show_provider_wizard {
+                    return Ok(self.handle_provider_wizard_keys(app, key).await?);
+                }
+                if app.show_model_picker {
+                    return Ok(self.handle_model_picker_keys(app, key).await?);
+                }
                 if app.show_slash_palette {
                     return Ok(self.handle_palette_keys(app, key));
                 }
@@ -304,6 +337,16 @@ impl Tui {
                         KeyCode::Char('u') => {
                             app.input.clear();
                             app.cursor_pos = 0;
+                            return Ok(false);
+                        }
+                        KeyCode::Char('b') => {
+                            app.set_status(
+                                "Background shell: not implemented (Ctrl+B)".to_string(),
+                            );
+                            return Ok(false);
+                        }
+                        KeyCode::Char('s') => {
+                            app.set_status("^S stash input: stub".to_string());
                             return Ok(false);
                         }
                         KeyCode::Home => {
@@ -349,19 +392,19 @@ impl Tui {
                     {
                         let raw = app.input.trim();
                         if raw.starts_with('/') {
-                            let parts: Vec<&str> = raw.split_whitespace().collect();
-                            let cmd = parts[0];
-                            if let Some((_, sc, _)) = commands::SLASH_COMMANDS
-                                .iter()
-                                .find(|(name, _, _)| *name == cmd)
-                            {
+                            if let Some(sc) = commands::parse_slash_command(raw) {
                                 app.input.clear();
                                 app.cursor_pos = 0;
-                                if commands::dispatch(*sc, app) {
+                                if commands::dispatch(sc, app, self.config.agent.provider.as_str()) {
                                     return Ok(true);
                                 }
                                 return Ok(false);
                             }
+                            let token = raw.split_whitespace().next().unwrap_or(raw);
+                            app.set_status(format!("Unknown slash command: {token}"));
+                            app.input.clear();
+                            app.cursor_pos = 0;
+                            return Ok(false);
                         }
 
                         let prompt = app.input.clone();
@@ -371,6 +414,7 @@ impl Tui {
                         app.turn_in_progress = true;
 
                         let runtime = self.ensure_runtime().await?.clone();
+                        app.tool_count = runtime.tools().lock().await.list().len();
                         let (tx, rx) = mpsc::unbounded_channel();
                         self.pending_rx = Some(rx);
                         let tx_run = tx.clone();
@@ -451,7 +495,7 @@ impl Tui {
                     app.show_slash_palette = false;
                     app.input.clear();
                     app.cursor_pos = 0;
-                    commands::dispatch(cmd, app)
+                    commands::dispatch(cmd, app, self.config.agent.provider.as_str())
                 } else {
                     false
                 }
@@ -472,5 +516,123 @@ impl Tui {
             }
             _ => false,
         }
+    }
+
+    async fn handle_permission_keys(
+        &self,
+        app: &mut App,
+        key: crossterm::event::KeyEvent,
+    ) -> Result<bool> {
+        match key.code {
+            KeyCode::Esc => {
+                app.close_permission();
+                app.set_status("Permission denied".to_string());
+            }
+            KeyCode::Tab | KeyCode::Right => {
+                app.permission_selected = (app.permission_selected + 1) % 4;
+            }
+            KeyCode::Left => {
+                app.permission_selected = (app.permission_selected + 3) % 4;
+            }
+            KeyCode::Enter => {
+                let msg = match app.permission_selected {
+                    0 => "Allowed (stub — not persisted)",
+                    1 => "Allowed for session (stub)",
+                    2 => "Denied",
+                    _ => "Always allow (stub — not persisted)",
+                };
+                app.close_permission();
+                app.set_status(msg.to_string());
+            }
+            _ => {}
+        }
+        Ok(false)
+    }
+
+    async fn handle_provider_wizard_keys(
+        &mut self,
+        app: &mut App,
+        key: crossterm::event::KeyEvent,
+    ) -> Result<bool> {
+        use crate::widgets::provider_wizard::PROVIDER_IDS;
+        match key.code {
+            KeyCode::Esc => {
+                app.show_provider_wizard = false;
+                app.provider_wizard_step = 0;
+            }
+            KeyCode::Up => {
+                app.provider_wizard_choice = app.provider_wizard_choice.saturating_sub(1);
+            }
+            KeyCode::Down => {
+                if app.provider_wizard_choice + 1 < PROVIDER_IDS.len() {
+                    app.provider_wizard_choice += 1;
+                }
+            }
+            KeyCode::Enter => {
+                if app.provider_wizard_step == 0 {
+                    app.provider_wizard_step = 1;
+                } else {
+                    let pid = PROVIDER_IDS
+                        .get(app.provider_wizard_choice)
+                        .copied()
+                        .unwrap_or("anthropic")
+                        .to_string();
+                    self.profile.default_provider = Some(pid.clone());
+                    match self.profile.save_default() {
+                        Ok(()) => app.set_status(format!(
+                            "Saved ~/.awakening.json defaultProvider={pid}"
+                        )),
+                        Err(e) => app.set_status(format!("Save failed: {}", e)),
+                    }
+                    app.show_provider_wizard = false;
+                    app.provider_wizard_step = 0;
+                }
+            }
+            _ => {}
+        }
+        Ok(false)
+    }
+
+    async fn handle_model_picker_keys(
+        &mut self,
+        app: &mut App,
+        key: crossterm::event::KeyEvent,
+    ) -> Result<bool> {
+        match key.code {
+            KeyCode::Esc => {
+                app.show_model_picker = false;
+            }
+            KeyCode::Up => {
+                if app.model_picker_index > 0 {
+                    app.model_picker_index -= 1;
+                }
+            }
+            KeyCode::Down => {
+                let max = app.filtered_model_indices().len().saturating_sub(1);
+                if app.model_picker_index < max {
+                    app.model_picker_index += 1;
+                }
+            }
+            KeyCode::Enter => {
+                if let Some(id) = app.selected_model_id() {
+                    let idc = id.clone();
+                    app.status_bar_model = Some(idc.clone());
+                    let rt = self.ensure_runtime().await?;
+                    rt.set_session_model(Some(id));
+                    app.show_model_picker = false;
+                    app.set_status(format!("Model → {idc}"));
+                }
+            }
+            KeyCode::Char(c) => {
+                app.model_picker_filter.push(c);
+                app.model_picker_index = 0;
+            }
+            KeyCode::Backspace => {
+                app.model_picker_filter.pop();
+                app.model_picker_index = 0;
+            }
+            _ => {}
+        }
+        Ok(false)
     }
 }

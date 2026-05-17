@@ -2,11 +2,13 @@ use std::collections::HashMap;
 
 use async_stream::try_stream;
 use futures::stream::BoxStream;
+use futures::StreamExt;
 use reqwest::Client;
 use tracing::debug;
 
 use crate::error::{ProviderError, ProviderResult};
 use crate::provider::Provider;
+use crate::sse::{data_payload_from_sse_event, events_from_byte_stream};
 use crate::types::{ChatRequest, ChatResponse, StreamChunk};
 
 pub struct OpenAiCompatibleProvider {
@@ -115,26 +117,25 @@ impl Provider for OpenAiCompatibleProvider {
         }
 
         let name = self.name.clone();
+        let byte_stream = resp.bytes_stream();
+        let sse = events_from_byte_stream(byte_stream);
+
         let stream = try_stream! {
-            let text = resp.text().await.map_err(|e| ProviderError::StreamError(e.to_string()))?;
-            let events: Vec<&str> = text.split("\n\n").collect();
-            for event in events {
-                let event = event.trim();
-                if event.is_empty() {
-                    continue;
+            futures::pin_mut!(sse);
+            while let Some(ev) = sse.next().await {
+                let raw = ev.map_err(|e| ProviderError::StreamError(e))?;
+                let payload = match data_payload_from_sse_event(&raw) {
+                    Some(p) => p,
+                    None => continue,
+                };
+                let data = payload.trim();
+                if data == "[DONE]" {
+                    debug!(provider = %name, "Stream complete");
+                    return;
                 }
-                for line in event.lines() {
-                    let line = line.trim();
-                    if let Some(data) = line.strip_prefix("data: ") {
-                        if data.trim() == "[DONE]" {
-                            debug!(provider = %name, "Stream complete");
-                            return;
-                        }
-                        let chunk: StreamChunk = serde_json::from_str(data)
-                            .map_err(|e| ProviderError::StreamError(format!("Failed to parse SSE chunk: {}", e)))?;
-                        yield chunk;
-                    }
-                }
+                let chunk: StreamChunk = serde_json::from_str(data)
+                    .map_err(|e| ProviderError::StreamError(format!("Failed to parse SSE chunk: {}", e)))?;
+                yield chunk;
             }
         };
 
